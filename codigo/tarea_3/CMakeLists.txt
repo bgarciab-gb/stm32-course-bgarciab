@@ -27,9 +27,13 @@ add_executable(${PROJECT_NAME})
 # One fixed main.c, several applications: APP decides which app.c is compiled.
 # Each new stage adds its name to the STRINGS list and one APP_DIR_<name> line.
 set(APP "blinky" CACHE STRING "Application to build")
-set_property(CACHE APP PROPERTY STRINGS blinky)
+set_property(CACHE APP PROPERTY STRINGS blinky polling interrupt dma_idle pingpong)
 
 set(APP_DIR_blinky ${CMAKE_SOURCE_DIR}/Core/app_0_blinky)
+set(APP_DIR_polling ${CMAKE_SOURCE_DIR}/Core/app_1_polling)
+set(APP_DIR_interrupt ${CMAKE_SOURCE_DIR}/Core/app_2_interrupt)
+set(APP_DIR_dma_idle ${CMAKE_SOURCE_DIR}/Core/app_3_dma_idle)
+set(APP_DIR_pingpong ${CMAKE_SOURCE_DIR}/Core/app_4_pingpong)
 
 if(NOT DEFINED APP_DIR_${APP})
     message(FATAL_ERROR "Unknown APP='${APP}': there is no APP_DIR_${APP} line in CMakeLists.txt")
@@ -40,11 +44,15 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE ${APP_DIR_${APP}}/app.c)
 message(STATUS ">>> Building APP = ${APP}")
 # --------------------------------------------------------------------------
 
-#Agrego archivos que he añadido para stage 0:
+#Agrego archivos que he añadido para las diferentes etapas:
 # Estos son archivos comunes para las diferentes aplicaciones
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
 ${CMAKE_SOURCE_DIR}/Core/common/system.c
 ${CMAKE_SOURCE_DIR}/Core/common/heartbeat.c
+${CMAKE_SOURCE_DIR}/Core/common/cmd_parser.c
+${CMAKE_SOURCE_DIR}/Core/common/commands.c
+${CMAKE_SOURCE_DIR}/Core/common/pwm.c
+
 )
 
 # Include additional CMake files for flags, components, and files

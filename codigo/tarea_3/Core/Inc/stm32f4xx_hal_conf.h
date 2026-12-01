@@ -50,7 +50,7 @@
 #define HAL_UART_MODULE_ENABLED
 #define HAL_I2C_MODULE_ENABLED
 
-// Falta copiar los archivos .c en la carpeta de acá drivers
+// Recordar copiar los archivos .c en la carpeta Drivers/STM32F4xx_HAL_Driver/Src de este proyecto
 //  /home/carolina/STM32Cube/Repository/STM32Cube_FW_F4_V1.28.0/Drivers/STM32F4xx_HAL_Driver/Src/
 
 /*

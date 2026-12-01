@@ -1,8 +1,8 @@
-/* Core/common/app.h — En este archivo declaramos las dos funciones que todas las aplicaciones deben proporcionar */
-#ifndef APP_H
+/* Core/common/app.h — Se declaran las dos funciones que todas las aplicaciones utilizan (en común) */
+#ifndef APP_H 
 #define APP_H
 
-void app_init(void);   /* Se llama una vez, después de que clock y heartbeat están corriendo...*/
-void app_loop(void);   /* Se llama siempre desde el while(1) en main() */
+void app_init(void);   /* Se llama una vez al inicio, después de que el reloj y el heartbeat están corriendo */
+void app_loop(void);   /* Se llama siempre en cada pasada del while(1) en main() */
 
 #endif
