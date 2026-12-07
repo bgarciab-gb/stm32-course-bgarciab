@@ -12,12 +12,25 @@ typedef struct {
 static const cmd_entry_t cmd_table[] = {
     { "help", CMD_HELP  },
     { "info", CMD_INFO  },
-    { "blink",CMD_BLINK },
-    { "echo", CMD_ECHO  },
-    { "pwm",  CMD_PWM   },
+    { "servo",       CMD_SERVO       },
+    { "servo_us",    CMD_SERVO_US    },
+    { "servo_sweep", CMD_SERVO_SWEEP },
+    { "servo_off",   CMD_SERVO_OFF   },
     { "mco",        CMD_MCO        },
     { "mco_source", CMD_MCO_SOURCE },
     { "mco_div",    CMD_MCO_DIV    },
+    { "i2c_scan",   CMD_I2C_SCAN   },
+    { "mpu_init",   CMD_MPU_INIT   },
+    { "mpu_id",     CMD_MPU_ID     },
+    { "accel",      CMD_ACCEL      },
+    { "mpu_rate",   CMD_MPU_RATE   },
+    { "capture",    CMD_CAPTURE    },
+    { "send",       CMD_SEND       },
+    { "rtc_set_time", CMD_RTC_SET_TIME },
+    { "rtc_set_date", CMD_RTC_SET_DATE },
+    { "rtc_get",      CMD_RTC_GET      },
+    { "rtc_newyear",  CMD_RTC_NEWYEAR  },
+    { "oled",         CMD_OLED         },
 };
 
 #define CMD_TABLE_LEN   (sizeof cmd_table / sizeof cmd_table[0]) // calcula automáticamente cuántas entradas tiene la tabla

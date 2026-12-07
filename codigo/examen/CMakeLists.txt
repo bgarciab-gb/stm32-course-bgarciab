@@ -52,8 +52,14 @@ ${CMAKE_SOURCE_DIR}/Core/common/system.c
 ${CMAKE_SOURCE_DIR}/Core/common/heartbeat.c
 ${CMAKE_SOURCE_DIR}/Core/common/cmd_parser.c
 ${CMAKE_SOURCE_DIR}/Core/common/commands.c
-${CMAKE_SOURCE_DIR}/Core/common/pwm.c
+${CMAKE_SOURCE_DIR}/Core/common/pwm.c       # punto 7: TIM4_CH3 en PB8 a 50 Hz (1 cuenta = 1 us)
+${CMAKE_SOURCE_DIR}/Core/common/servo.c     # punto 7: ángulo -> pulso, barrido y apagado del servo
 ${CMAKE_SOURCE_DIR}/Core/common/mco.c
+${CMAKE_SOURCE_DIR}/Core/common/mpu6050.c   # punto 6: I2C1 + acelerómetro MPU-6050
+${CMAKE_SOURCE_DIR}/Core/common/ds1307.c    # punto 4: I2C2 + reloj DS1307
+${CMAKE_SOURCE_DIR}/Core/common/i2c_recover.c # desbloquea I2C1/I2C2 si un esclavo deja SDA en 0
+${CMAKE_SOURCE_DIR}/Core/common/oled.c      # punto 8: controlador SSD1306 por DMA en I2C2
+${CMAKE_SOURCE_DIR}/Core/common/display.c   # punto 8: pantallas del OLED (accel / rtc)
 
 
 )

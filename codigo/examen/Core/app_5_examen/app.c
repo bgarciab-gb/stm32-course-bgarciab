@@ -1,4 +1,4 @@
-/* Core/app_5_examen/app.c — transmisión por DMA, comandos y PWM */
+/* Core/app_5_examen/app.c — transmisión por DMA, comandos, MCO, acelerómetro MPU-6050, RTC y OLED */
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
@@ -7,11 +7,21 @@
 #include "system.h"
 #include "cmd_parser.h"
 #include "commands.h"
-#include "pwm.h"
 #include "mco.h"
+#include "servo.h"          /* punto 7: servomotor MG996R en PB8 (TIM4_CH3, 50 Hz) */
+#include "app_config.h"     /* tablero de módulos: APP_USE_MPU6050, APP_USE_RTC, APP_USE_OLED */
+#if APP_USE_MPU6050
+#include "mpu6050.h"
+#endif
+#if APP_USE_RTC
+#include "ds1307.h"
+#endif
+#if APP_USE_OLED
+#include "display.h"
+#endif
 
 #define RX_BLOCK_SIZE   32U     
-#define TX_BUF_SIZE     256U    /* capacidad de los buffers de transmisión (encolado y DMA) */
+#define TX_BUF_SIZE     512U    /* capacidad de los buffers de transmisión (encolado y DMA) */
 #define LINE_MAX_LEN    63U     /* longitud máxima de una línea de comando, sin contar el '\0' */
 
 /* Estructura de cada bloque de recepción para el doble buffer (ping-pong) */
@@ -50,13 +60,41 @@ static void line_add_byte(uint8_t new_byte);
 static void line_execute(void);
 
 /* Corre una sola vez al arrancar, después del reloj y del heartbeat.
-   Configura USART2, su DMA y el PWM; imprime el mensaje inicial y arranca la primera recepción. */
+   Configura USART2, su DMA, MCO1, el MPU-6050, el RTC y el OLED; imprime el mensaje inicial y arranca la primera recepción.
+   También arranca el PWM de 50 Hz del servo (TIM4_CH3 en PB8) en 90 grados. */
 void app_init(void)
 {
     uart2_init();                       // configura USART2 y llama a HAL_UART_MspInit (RX y TX por DMA)
-    pwm_init();                         /* Stage 5: inicia la salida PWM en PB9 al 0 % */
     mco_init();                         /* MCO1 en PA8 activo desde el arranque: PLL / 5 = 20 MHz */
-    uart2_send_text("\r\nStage 4: ping-pong reception.\r\n> "); // encola el mensaje inicial en tx_fill[]
+    uart2_send_text("\r\nExamen: UART commands, MPU-6050 at 1 kHz, RTC, OLED and servo.\r\n"); // encola el mensaje inicial en tx_fill[]
+    servo_init();                       /* TIM4_CH3 en PB8: 50 Hz, pulso de 1275 us = 90 grados (centro medido) */
+    uart2_send_text("servo: 90 deg (1275 us, 50 Hz) on PB8, type servo <0..180>\r\n");
+#if APP_USE_MPU6050
+    i2c1_Init();                        /* I2C1 en PB6 (SCL) y PB7 (SDA) a 400 kHz */
+    if (mpu6050_init()) {               /* reset, despertar, ±2 g, 1 kHz e INT; si el sensor no está, la tarjeta sigue funcionando */
+        uart2_send_text("mpu6050: ok, sampling at 1 kHz on INT (PB0/A3), type mpu_rate or capture\r\n");
+    } else {
+        uart2_send_text("mpu6050: no answer at 0x68 (check wiring, then type mpu_init)\r\n");
+    }
+#endif
+#if APP_USE_RTC
+    i2c2_Init();                        /* I2C2 en PB10 (SCL) y PB9 (SDA) a 100 kHz, solo para RTC y OLED */
+    if (!ds1307_is_present()) {         /* ¿responde algo en 0x68 del bus I2C2? */
+        uart2_send_text("rtc: no answer at 0x68 on i2c2 (check wiring and battery)\r\n");
+    } else if (!ds1307_is_running()) {  /* responde, pero el bit CH está en 1: oscilador detenido */
+        uart2_send_text("rtc: stopped (CH = 1), type rtc_set_time hh mm ss\r\n");
+    } else {
+        uart2_send_text("rtc: running, type rtc_get\r\n");
+    }
+#endif
+#if APP_USE_OLED
+    if (display_init()) {               /* SSD1306 en 0x3C del mismo bus I2C2 (va después de i2c2_Init) */
+        uart2_send_text("oled: ok at 0x3C on i2c2, type oled accel or oled rtc\r\n");
+    } else {
+        uart2_send_text("oled: no answer at 0x3C on i2c2 (check wiring, retrying every 2 s)\r\n");
+    }
+#endif
+    uart2_send_text("> ");              /* prompt para el primer comando */
     uart2_start_rx();                   // inicia la recepción por DMA sobre el bloque A (índice 0)
 }
 
@@ -102,7 +140,42 @@ void app_loop(void)
         uart2_send_text("\r\n[reception paused: both blocks busy, data lost]\r\n"); // avisa que ambos bloques estuvieron ocupados
     }
 
-    /* 3. Empieza a enviar por DMA el texto que está esperando en tx_fill[] */
+    /* 3. Comandos que siguen trabajando después de responder (send imprime la captura,
+          rtc_newyear imprime cada segundo). Solo se pide una línea si cabe en tx_fill[]:
+          así "send" avanza al ritmo de la UART y no se pierde ninguna línea. */
+    {
+        static bool prompt_showing = true;   // true: la última cosa enviada fue el prompt "> "
+        char poll_line[160];   // línea que entrega commands_poll()
+        bool finished;         // true cuando fue la última línea de la tarea
+
+        if (((TX_BUF_SIZE - tx_fill_len) >= (sizeof poll_line + 8U)) &&
+            commands_poll(poll_line, sizeof poll_line, &finished)) {
+            if (prompt_showing) {
+                uart2_send_text("\r");         // vuelve al inicio de la línea: escribe encima del "> " ya mostrado
+            }
+            uart2_send_text(poll_line);
+            uart2_send_text(finished ? "\r\n> " : "\r\n");   // al terminar se vuelve a mostrar el prompt
+            prompt_showing = finished;
+        }
+    }
+
+    /* 3b. Servo: si hay un barrido activo, cada 20 ms mueve la posición un poco. Nunca espera. */
+    servo_poll();
+
+#if APP_USE_MPU6050
+    /* 4a. Vigilante del acelerómetro: si las muestras dejan de llegar (bus colgado, cable flojo,
+           sensor que arrancó tarde), desbloquea I2C1 y reconfigura el MPU en silencio.
+           Cuántas veces lo hizo se ve con el comando mpu_rate ("bus resets"). */
+    mpu6050_poll();
+#endif
+
+#if APP_USE_OLED
+    /* 4. OLED: avanza el envío de la imagen por DMA y, cada ~100 ms, dibuja la siguiente.
+          Nunca espera: si el DMA sigue ocupado, retorna enseguida. */
+    display_poll();
+#endif
+
+    /* 5. Empieza a enviar por DMA el texto que está esperando en tx_fill[] */
     uart2_flush();
 }
 
@@ -328,7 +401,7 @@ static void line_add_byte(uint8_t new_byte)
 static void line_execute(void)
 {
     cmd_t cmd;      // estructura para el comando y argumentos ya separados
-    char reply[128]; // arreglo donde commands_execute escribirá la respuesta
+    char reply[400]; // arreglo donde commands_execute escribirá la respuesta (400: cabe el help de cinco líneas)
 
     if (line_too_long) { // si excedió el tamaño máximo
         uart2_send_text("error: line too long\r\n");

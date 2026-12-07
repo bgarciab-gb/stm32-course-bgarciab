@@ -11,12 +11,25 @@
 typedef enum {
     CMD_HELP,   /* Comando "help" */
     CMD_INFO,   /* Comando "info" */
-    CMD_BLINK,  /* Comando "blink <ms>" */
-    CMD_ECHO,   /* Comando "echo <texto>" */
-    CMD_PWM,   /* Comando "pwm <0..100>" */
+    CMD_SERVO,       /* Comando "servo [0..180]": mueve el servo a ese ángulo o muestra su estado */
+    CMD_SERVO_US,    /* Comando "servo_us <500..2500>": escribe el ancho del pulso en us */
+    CMD_SERVO_SWEEP, /* Comando "servo_sweep <0..360>": barrido 0-180 en grados/s (0 lo detiene) */
+    CMD_SERVO_OFF,   /* Comando "servo_off": deja de enviar pulsos, el servo queda suelto */
     CMD_MCO,     /* Comando "mco": muestra fuente, prescaler y frecuencia de MCO1 */
     CMD_MCO_SOURCE,  /* Comando "mco_source <hsi|lse|pll>": cambia la señal de MCO1 */
     CMD_MCO_DIV,  /* Comando "mco_div <1..5>": cambia el prescaler de MCO1 */
+    CMD_I2C_SCAN, /* Comando "i2c_scan [1|2]": lista las direcciones que responden en I2C1 o I2C2 */
+    CMD_MPU_INIT, /* Comando "mpu_init": reinicia y despierta el MPU-6050 */
+    CMD_MPU_ID,   /* Comando "mpu_id": lee el registro WHO_AM_I (0x75) */
+    CMD_ACCEL,    /* Comando "accel": muestra la última muestra X, Y, Z del acelerómetro */
+    CMD_MPU_RATE, /* Comando "mpu_rate": muestras por segundo, perdidas y errores del muestreo a 1 kHz */
+    CMD_CAPTURE,  /* Comando "capture": llena los arreglos de 512 muestras por eje */
+    CMD_SEND,     /* Comando "send": imprime la captura en CSV (x,y,z en g) */
+    CMD_RTC_SET_TIME, /* Comando "rtc_set_time <hh> <mm> <ss>": pone la hora y arranca el DS1307 */
+    CMD_RTC_SET_DATE, /* Comando "rtc_set_date <dd> <mm> <yy> <dow>": pone la fecha */
+    CMD_RTC_GET,      /* Comando "rtc_get": lee fecha, hora y estado (CH) del DS1307 */
+    CMD_RTC_NEWYEAR,  /* Comando "rtc_newyear": pone 31/12/2026 23:59:55 y muestra en vivo el paso a 2027 */
+    CMD_OLED,         /* Comando "oled [accel|rtc]": cambia la pantalla del OLED o muestra su estado */
     CMD_UNKNOWN  /* Cualquier texto que no coincida con la tabla de comandos */
 } cmd_id_t;
 
