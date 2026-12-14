@@ -1,0 +1,2596 @@
+# cambios.diff — Limpieza del proyecto base para el Breakout (2026-12-13)
+#
+# Además de lo que muestra este diff, se borraron (sin mostrar su contenido aquí):
+#   Core/app_0_blinky, app_1_polling, app_2_interrupt, app_3_dma_idle, app_4_pingpong  (siguen en el proyecto del examen y en git)
+#   build/  y los .bak: project-description.json.bak, .vscode/settings.json.bak, cmake/files.cmake.bak,
+#           cmake/flags.cmake.bak, .settings/bundles-lock.store.json.bak, .settings/bundles.store.json.bak
+# Core/app_5_examen/app.c se movió a Core/app_breakout/app.c: abajo se compara como si fuera el mismo archivo.
+#
+diff -ruN a/.vscode/settings.json b/.vscode/settings.json
+--- a/.vscode/settings.json	2026-12-13 20:29:24.232402790 +0000
++++ b/.vscode/settings.json	2026-12-13 20:29:24.238680755 +0000
+@@ -2,7 +2,7 @@
+     "cmake.cmakePath": "cube-cmake",
+     "cmake.configureArgs": [
+         "-DCMAKE_COMMAND=cube-cmake",
+-        "-DAPP=examen"
++        "-DAPP=breakout"
+     ],
+     "cmake.preferredGenerators": [
+         "Ninja"
+diff -ruN a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt	2026-12-13 20:29:24.228448618 +0000
++++ b/CMakeLists.txt	2026-12-13 20:29:24.235014342 +0000
+@@ -26,15 +26,10 @@
+ # ---- SELECTOR DE APLICACIÓN ---------------------------------------------
+ # One fixed main.c, several applications: APP decides which app.c is compiled.
+ # Each new stage adds its name to the STRINGS list and one APP_DIR_<name> line.
+-set(APP "blinky" CACHE STRING "Application to build")
+-set_property(CACHE APP PROPERTY STRINGS proyecto)
++set(APP "breakout" CACHE STRING "Application to build")
++set_property(CACHE APP PROPERTY STRINGS breakout)
+ 
+-#set(APP_DIR_blinky ${CMAKE_SOURCE_DIR}/Core/app_0_blinky)
+-#set(APP_DIR_polling ${CMAKE_SOURCE_DIR}/Core/app_1_polling)
+-#set(APP_DIR_interrupt ${CMAKE_SOURCE_DIR}/Core/app_2_interrupt)
+-#set(APP_DIR_dma_idle ${CMAKE_SOURCE_DIR}/Core/app_3_dma_idle)
+-#set(APP_DIR_pingpong ${CMAKE_SOURCE_DIR}/Core/app_4_pingpong)
+-set(APP_DIR_examen ${CMAKE_SOURCE_DIR}/Core/app_5_examen)
++set(APP_DIR_breakout ${CMAKE_SOURCE_DIR}/Core/app_breakout)
+ 
+ if(NOT DEFINED APP_DIR_${APP})
+     message(FATAL_ERROR "Unknown APP='${APP}': there is no APP_DIR_${APP} line in CMakeLists.txt")
+@@ -52,16 +47,11 @@
+ ${CMAKE_SOURCE_DIR}/Core/common/heartbeat.c
+ ${CMAKE_SOURCE_DIR}/Core/common/cmd_parser.c
+ ${CMAKE_SOURCE_DIR}/Core/common/commands.c
+-${CMAKE_SOURCE_DIR}/Core/common/pwm.c       # punto 7: TIM4_CH3 en PB8 a 50 Hz (1 cuenta = 1 us)
+-${CMAKE_SOURCE_DIR}/Core/common/servo.c     # punto 7: ángulo -> pulso, barrido y apagado del servo
+-${CMAKE_SOURCE_DIR}/Core/common/mco.c
+-${CMAKE_SOURCE_DIR}/Core/common/mpu6050.c   # punto 6: I2C1 + acelerómetro MPU-6050
+-${CMAKE_SOURCE_DIR}/Core/common/ds1307.c    # punto 4: I2C2 + reloj DS1307
++${CMAKE_SOURCE_DIR}/Core/common/mpu6050.c   # I2C1 + acelerómetro MPU-6050 (control de la paleta)
++${CMAKE_SOURCE_DIR}/Core/common/i2c2.c      # bus I2C2 con DMA para el OLED (antes vivía en ds1307.c)
+ ${CMAKE_SOURCE_DIR}/Core/common/i2c_recover.c # desbloquea I2C1/I2C2 si un esclavo deja SDA en 0
+-${CMAKE_SOURCE_DIR}/Core/common/oled.c      # punto 8: controlador SSD1306 por DMA en I2C2
+-${CMAKE_SOURCE_DIR}/Core/common/display.c   # punto 8: pantallas del OLED (accel / rtc)
+-
+-
++${CMAKE_SOURCE_DIR}/Core/common/oled.c      # controlador SSD1306 por DMA en I2C2
++${CMAKE_SOURCE_DIR}/Core/common/display.c   # pantalla del OLED (por ahora: bolita del acelerómetro)
+ )
+ 
+ # Include additional CMake files for flags, components, and files
+@@ -89,8 +79,6 @@
+   ${CMAKE_SOURCE_DIR}/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_uart.c
+   ${CMAKE_SOURCE_DIR}/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_rcc_ex.c # añadí este y los siguientes
+   ${CMAKE_SOURCE_DIR}/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_pwr_ex.c
+-  ${CMAKE_SOURCE_DIR}/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_rtc.c
+-  ${CMAKE_SOURCE_DIR}/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_rtc_ex.c
+   ${CMAKE_SOURCE_DIR}/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_i2c_ex.c
+   ${CMAKE_SOURCE_DIR}/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_i2c.c
+ )
+diff -ruN a/Core/Inc/stm32f4xx_hal_conf.h b/Core/Inc/stm32f4xx_hal_conf.h
+--- a/Core/Inc/stm32f4xx_hal_conf.h	2026-12-13 20:29:24.228421054 +0000
++++ b/Core/Inc/stm32f4xx_hal_conf.h	2026-12-13 20:29:24.234953881 +0000
+@@ -45,11 +45,10 @@
+ #define HAL_PWR_MODULE_ENABLED
+ #define HAL_DMA_MODULE_ENABLED
+ //curso:
+-#define HAL_USART_MODULE_ENABLED
+-#define HAL_ADC_MODULE_ENABLED
+ #define HAL_UART_MODULE_ENABLED
+ #define HAL_I2C_MODULE_ENABLED
+-#define HAL_RTC_MODULE_ENABLED
++/* Quitados para el Breakout: USART (modo síncrono, no se usa; la consola es UART), ADC y RTC
++   interno (nunca se usaron; el DS1307 del examen era un chip externo por I2C). */
+ 
+ // Recordar copiar los archivos .c en la carpeta Drivers/STM32F4xx_HAL_Driver/Src de este proyecto
+ //  /home/carolina/STM32Cube/Repository/STM32Cube_FW_F4_V1.28.0/Drivers/STM32F4xx_HAL_Driver/Src/
+diff -ruN a/Core/Src/main.c b/Core/Src/main.c
+--- a/Core/Src/main.c	2026-12-13 20:29:24.228115514 +0000
++++ b/Core/Src/main.c	2026-12-13 20:29:24.234865695 +0000
+@@ -2,11 +2,11 @@
+  ******************************************************************************
+  * @file           : main.c
+  * @author         : Bleidy Carolina Garcia
+- * @brief          : main program. Tarea 3: A partir de un proyecto inicial de parpadeo de LED (Blinky),
+- * se desarrolla una interfaz de comandos UART en cuatro etapas.
++ * @brief          : main program. Proyecto final: juego Breakout en el OLED, con la paleta
++ * controlada por el acelerómetro MPU-6050 (o botones), sonido por buzzer y comandos UART.
+  * El archivo main.c permanece fijo y contiene la inicialización
+- * general del sistema. Cada etapa tiene su propio archivo app.c,
+- * y CMake determina cuál aplicación se compila y ejecuta.
++ * general del sistema. La lógica del juego vive en Core/app_breakout/app.c,
++ * que CMake elige con APP=breakout.
+  ******************************************************************************
+  * @attention
+  *
+@@ -25,9 +25,6 @@
+  * LED de estado (heartbeat, blink 250 ms):
+  *   PH1  --> controlado por TIM11.
+  *
+- * Salida de reloj:
+- *   PA8  --> MCO1 (D7, AF0): HSI, LSE o PLL con prescaler 1..5, elegido por comandos.
+- *
+  * Comunicación UART (por el ST-LINK, 115200 baudios, RX y TX por DMA1 streams 5 y 6):
+  *   PA2  --> USART2_TX (AF7): transmisión de datos.
+  *   PA3  --> USART2_RX (AF7): recepción de datos.
+@@ -36,15 +33,14 @@
+  *   PB6  --> I2C1_SCL (D10, AF4, open-drain). Pull-ups: las del GY-521.
+  *   PB7  --> I2C1_SDA (CN7 pin 21, AF4, open-drain).
+  *   PB0  --> INT del sensor (A3, EXTI0, flanco de subida): una muestra nueva cada 1 ms.
+- *   (PB5 quedó libre: antes era el INT.)
+  *
+- * RTC DS1307 (0x68, EEPROM 0x50) y OLED SSD1306 (0x3C) por I2C2 a 100 kHz, bus compartido:
++ * OLED SSD1306 (0x3C) por I2C2 a 100 kHz:
+  *   PB10 --> I2C2_SCL (D6, AF4, open-drain).
+  *   PB9  --> I2C2_SDA (D14, AF9, open-drain).
+  *   Pull-ups: 4.7 kΩ de cada línea a 3V3 en la breadboard. El OLED transmite por DMA1 stream 7.
+  *
+- * PWM del servo MG996R (punto 7):
+- *   PB8  --> TIM4_CH3 (D15, AF2).
++ * Libres para el juego (botones, buzzer, LEDs de vidas): PA8 (D7), PB8 (D15), PB5 (D4), PA6...
++ *   (PB3, PB4, PA13, PA14, PC14 y PC15 no salen en la breadboard.)
+  *
+  * ============================================================
+  */
+@@ -54,16 +50,6 @@
+ #include "app.h"           // app_init y app_loop
+ 
+ 
+-//UART_HandleTypeDef huart2;
+-
+-// static void SystemClock_Config(void); Ya está definida en system.h
+-//static void gpio_Init(void);
+-//static void usart2_Init(void);
+-
+-/*
+-volatile uint8_t send_msg_flag = 0;
+-*/
+-
+ int main(void)
+ {
+     HAL_Init();             // inicializa la librería HAL
+diff -ruN a/Core/app_breakout/app.c b/Core/app_breakout/app.c
+--- a/Core/app_breakout/app.c	2026-12-13 20:29:24.227688875 +0000
++++ b/Core/app_breakout/app.c	2026-12-13 20:29:24.234984073 +0000
+@@ -1,4 +1,4 @@
+-/* Core/app_5_examen/app.c — transmisión por DMA, comandos, MCO, acelerómetro MPU-6050, RTC y OLED */
++/* Core/app_breakout/app.c — Breakout: UART por DMA con comandos, acelerómetro MPU-6050 y OLED */
+ #include <stdbool.h>
+ #include <stdio.h>
+ #include <string.h>
+@@ -7,16 +7,12 @@
+ #include "system.h"
+ #include "cmd_parser.h"
+ #include "commands.h"
+-#include "mco.h"
+-#include "servo.h"          /* punto 7: servomotor MG996R en PB8 (TIM4_CH3, 50 Hz) */
+-#include "app_config.h"     /* tablero de módulos: APP_USE_MPU6050, APP_USE_RTC, APP_USE_OLED */
++#include "app_config.h"     /* tablero de módulos: APP_USE_MPU6050, APP_USE_OLED */
+ #if APP_USE_MPU6050
+ #include "mpu6050.h"
+ #endif
+-#if APP_USE_RTC
+-#include "ds1307.h"
+-#endif
+ #if APP_USE_OLED
++#include "i2c2.h"
+ #include "display.h"
+ #endif
+ 
+@@ -60,36 +56,23 @@
+ static void line_execute(void);
+ 
+ /* Corre una sola vez al arrancar, después del reloj y del heartbeat.
+-   Configura USART2, su DMA, MCO1, el MPU-6050, el RTC y el OLED; imprime el mensaje inicial y arranca la primera recepción.
+-   También arranca el PWM de 50 Hz del servo (TIM4_CH3 en PB8) en 90 grados. */
++   Configura USART2, su DMA, el MPU-6050 y el OLED; imprime el mensaje inicial y arranca la primera recepción. */
+ void app_init(void)
+ {
+     uart2_init();                       // configura USART2 y llama a HAL_UART_MspInit (RX y TX por DMA)
+-    mco_init();                         /* MCO1 en PA8 activo desde el arranque: PLL / 5 = 20 MHz */
+-    uart2_send_text("\r\nExamen: UART commands, MPU-6050 at 1 kHz, RTC, OLED and servo.\r\n"); // encola el mensaje inicial en tx_fill[]
+-    servo_init();                       /* TIM4_CH3 en PB8: 50 Hz, pulso de 1275 us = 90 grados (centro medido) */
+-    uart2_send_text("servo: 90 deg (1275 us, 50 Hz), type servo <0..180>\r\n");
++    uart2_send_text("\r\nBreakout: UART commands, MPU-6050 at 1 kHz and OLED.\r\n"); // encola el mensaje inicial en tx_fill[]
+ #if APP_USE_MPU6050
+     i2c1_Init();                        /* I2C1 en PB6 (SCL) y PB7 (SDA) a 400 kHz */
+     if (mpu6050_init()) {               /* reset, despertar, ±2 g, 1 kHz e INT; si el sensor no está, la tarjeta sigue funcionando */
+-        uart2_send_text("mpu6050: ok, sampling at 1 kHz, type mpu_rate or capture\r\n");
++        uart2_send_text("mpu6050: ok, sampling at 1 kHz, type accel or mpu_rate\r\n");
+     } else {
+         uart2_send_text("mpu6050: no answer at 0x68 (check wiring, then type mpu_init)\r\n");
+     }
+ #endif
+-#if APP_USE_RTC
+-    i2c2_Init();                        /* I2C2 en PB10 (SCL) y PB9 (SDA) a 100 kHz, solo para RTC y OLED */
+-    if (!ds1307_is_present()) {         /* ¿responde algo en 0x68 del bus I2C2? */
+-        uart2_send_text("rtc: no answer at 0x68 on i2c2 (check wiring and battery)\r\n");
+-    } else if (!ds1307_is_running()) {  /* responde, pero el bit CH está en 1: oscilador detenido */
+-        uart2_send_text("rtc: stopped (CH = 1), type rtc_set_time hh mm ss\r\n");
+-    } else {
+-        uart2_send_text("rtc: running, type rtc_get\r\n");
+-    }
+-#endif
+ #if APP_USE_OLED
+-    if (display_init()) {               /* SSD1306 en 0x3C del mismo bus I2C2 (va después de i2c2_Init) */
+-        uart2_send_text("oled: ok at 0x3C on i2c2, type oled accel or oled rtc\r\n");
++    i2c2_Init();                        /* I2C2 en PB10 (SCL) y PB9 (SDA) a 100 kHz, con DMA para el OLED */
++    if (display_init()) {               /* SSD1306 en 0x3C del bus I2C2 (va después de i2c2_Init) */
++        uart2_send_text("oled: ok at 0x3C on i2c2, type oled\r\n");
+     } else {
+         uart2_send_text("oled: no answer at 0x3C on i2c2 (check wiring, retrying every 2 s)\r\n");
+     }
+@@ -140,9 +123,9 @@
+         uart2_send_text("\r\n[reception paused: both blocks busy, data lost]\r\n"); // avisa que ambos bloques estuvieron ocupados
+     }
+ 
+-    /* 3. Comandos que siguen trabajando después de responder (send imprime la captura,
+-          rtc_newyear imprime cada segundo). Solo se pide una línea si cabe en tx_fill[]:
+-          así "send" avanza al ritmo de la UART y no se pierde ninguna línea. */
++    /* 3. Comandos que siguen trabajando después de responder (por ahora ninguno; luego, los
++          reportes del juego). Solo se pide una línea si cabe en tx_fill[]: así una respuesta
++          larga avanza al ritmo de la UART y no se pierde ninguna línea. */
+     {
+         static bool prompt_showing = true;   // true: la última cosa enviada fue el prompt "> "
+         char poll_line[160];   // línea que entrega commands_poll()
+@@ -159,9 +142,6 @@
+         }
+     }
+ 
+-    /* 3b. Servo: si hay un barrido activo, cada 20 ms mueve la posición un poco. Nunca espera. */
+-    servo_poll();
+-
+ #if APP_USE_MPU6050
+     /* 4a. Vigilante del acelerómetro: si las muestras dejan de llegar (bus colgado, cable flojo,
+            sensor que arrancó tarde), desbloquea I2C1 y reconfigura el MPU en silencio.
+@@ -401,7 +381,7 @@
+ static void line_execute(void)
+ {
+     cmd_t cmd;      // estructura para el comando y argumentos ya separados
+-    char reply[400]; // arreglo donde commands_execute escribirá la respuesta (400: cabe el help de cinco líneas)
++    char reply[400]; // arreglo donde commands_execute escribirá la respuesta (400: deja espacio para comandos nuevos)
+ 
+     if (line_too_long) { // si excedió el tamaño máximo
+         uart2_send_text("error: line too long\r\n");
+diff -ruN a/Core/common/app_config.h b/Core/common/app_config.h
+--- a/Core/common/app_config.h	2026-12-13 20:29:24.227807157 +0000
++++ b/Core/common/app_config.h	2026-12-13 20:29:24.234636530 +0000
+@@ -15,41 +15,29 @@
+  * nunca lo hubiera escrito: no ocupa memoria ni se ejecuta.
+  *
+  * ¿Para qué me sirve? Si algo falla (por ejemplo, el sensor no está conectado), puedo
+- * apagar ese módulo cambiando un solo número y comprobar que el resto (UART, heartbeat,
+- * MCO) sigue funcionando. Con todos los módulos en 1 funcionan todos al mismo tiempo.
++ * apagar ese módulo cambiando un solo número y comprobar que el resto (UART, heartbeat)
++ * sigue funcionando. Con todos los módulos en 1 funcionan todos al mismo tiempo.
++ * Los interruptores de los botones, el buzzer y los LEDs de vidas los agrego cuando haga cada módulo.
+  *
+- * Por qué no lo puse en app.h: app.h solo declara app_init() y app_loop(), que comparten
+- * todas las etapas. Aquí va la configuración propia del examen, separada.
++ * Por qué no lo puse en app.h: app.h solo declara app_init() y app_loop(). Aquí va la
++ * configuración propia del Breakout, separada.
+  */
+ #ifndef APP_CONFIG_H
+ #define APP_CONFIG_H
+ 
+-/* Punto 6: acelerómetro MPU-6050 (módulo GY-521) por I2C1 a 400 kHz.
++/* Acelerómetro MPU-6050 (módulo GY-521) por I2C1 a 400 kHz: controla la paleta inclinando la placa.
+  *   PB6 = SCL (D10), PB7 = SDA (CN7 pin 21), AD0 a GND -> dirección 0x68.
+  *   PB0 = INT (A3): el sensor avisa cada muestra nueva; el STM32 la lee por interrupción (1 kHz).
+- * 1 = se inicia en app_init() y se activan los comandos i2c_scan, mpu_init, mpu_id, mpu_reg, accel,
+- *     mpu_rate, capture y send.
++ * 1 = se inicia en app_init() y se activan los comandos i2c_scan, mpu_init, mpu_id, accel y mpu_rate.
+  * 0 = el módulo no se compila; esos comandos responden "mpu6050 disabled". */
+ #define APP_USE_MPU6050     1
+ 
+-/* Punto 4: reloj de tiempo real DS1307 (módulo Tiny RTC) por I2C2, en su propio bus a 100 kHz.
+- *   PB10 = SCL (D6), PB9 = SDA (D14), VCC a +5V, GND a GND. Dirección 0x68 (la EEPROM del módulo es 0x50).
+- *   Pull-ups: 4.7 kΩ de PB10 a 3V3 y de PB9 a 3V3 en la breadboard (las del módulo se quitaron).
+- *   Bus separado porque el DS1307 solo admite 100 kHz y el MPU necesita 400 kHz para muestrear a 1 kHz.
+- * 1 = se inicia I2C2 en app_init() y se activan rtc_set_time, rtc_set_date, rtc_get y rtc_newyear.
+- * 0 = el módulo no se compila; esos comandos responden "rtc disabled". */
+-#define APP_USE_RTC         1
+-
+-/* Punto 8: OLED 0.96" 128x64 (GME12864, SSD1306) en I2C2, dirección 0x3C, mismo bus que el DS1307.
++/* OLED 0.96" 128x64 (GME12864, SSD1306) en I2C2, dirección 0x3C: la pantalla del juego.
+  *   SCL = PB10 (D6), SDA = PB9 (D14), VCC a 3V3, GND a GND.
+  *   La imagen se envía por DMA (DMA1 Stream 7, canal 7) sin detener el muestreo ni la UART.
+- * 1 = se inicia en app_init(), se redibuja desde app_loop() y se activa el comando oled.
+- * 0 = el módulo no se compila; oled responde "oled disabled".
+- * Necesita APP_USE_RTC = 1 porque el bus I2C2 se configura en ds1307.c. */
++ * 1 = se inicia I2C2 (i2c2.c) y el OLED en app_init(), se redibuja desde app_loop() y se activa
++ *     el comando oled (e i2c_scan 2).
++ * 0 = el módulo no se compila; oled responde "oled disabled". */
+ #define APP_USE_OLED        1
+ 
+-#if APP_USE_OLED && !APP_USE_RTC
+-#error "APP_USE_OLED necesita APP_USE_RTC = 1: el bus I2C2 se configura en ds1307.c"
+-#endif
+-
+ #endif /* APP_CONFIG_H */
+diff -ruN a/Core/common/cmd_parser.c b/Core/common/cmd_parser.c
+--- a/Core/common/cmd_parser.c	2026-12-13 20:29:24.227769002 +0000
++++ b/Core/common/cmd_parser.c	2026-12-13 20:29:24.234601087 +0000
+@@ -12,24 +12,11 @@
+ static const cmd_entry_t cmd_table[] = {
+     { "help", CMD_HELP  },
+     { "info", CMD_INFO  },
+-    { "servo",       CMD_SERVO       },
+-    { "servo_us",    CMD_SERVO_US    },
+-    { "servo_sweep", CMD_SERVO_SWEEP },
+-    { "servo_off",   CMD_SERVO_OFF   },
+-    { "mco",        CMD_MCO        },
+-    { "mco_source", CMD_MCO_SOURCE },
+-    { "mco_div",    CMD_MCO_DIV    },
+     { "i2c_scan",   CMD_I2C_SCAN   },
+     { "mpu_init",   CMD_MPU_INIT   },
+     { "mpu_id",     CMD_MPU_ID     },
+     { "accel",      CMD_ACCEL      },
+     { "mpu_rate",   CMD_MPU_RATE   },
+-    { "capture",    CMD_CAPTURE    },
+-    { "send",       CMD_SEND       },
+-    { "rtc_set_time", CMD_RTC_SET_TIME },
+-    { "rtc_set_date", CMD_RTC_SET_DATE },
+-    { "rtc_get",      CMD_RTC_GET      },
+-    { "rtc_newyear",  CMD_RTC_NEWYEAR  },
+     { "oled",         CMD_OLED         },
+ };
+ 
+diff -ruN a/Core/common/cmd_parser.h b/Core/common/cmd_parser.h
+--- a/Core/common/cmd_parser.h	2026-12-13 20:29:24.227786306 +0000
++++ b/Core/common/cmd_parser.h	2026-12-13 20:29:24.234615052 +0000
+@@ -11,25 +11,12 @@
+ typedef enum {
+     CMD_HELP,   /* Comando "help" */
+     CMD_INFO,   /* Comando "info" */
+-    CMD_SERVO,       /* Comando "servo [0..180]": mueve el servo a ese ángulo o muestra su estado */
+-    CMD_SERVO_US,    /* Comando "servo_us <500..2500>": escribe el ancho del pulso en us */
+-    CMD_SERVO_SWEEP, /* Comando "servo_sweep <0..360>": barrido 0-180 en grados/s (0 lo detiene) */
+-    CMD_SERVO_OFF,   /* Comando "servo_off": deja de enviar pulsos, el servo queda suelto */
+-    CMD_MCO,     /* Comando "mco": muestra fuente, prescaler y frecuencia de MCO1 */
+-    CMD_MCO_SOURCE,  /* Comando "mco_source <hsi|lse|pll>": cambia la señal de MCO1 */
+-    CMD_MCO_DIV,  /* Comando "mco_div <1..5>": cambia el prescaler de MCO1 */
+     CMD_I2C_SCAN, /* Comando "i2c_scan [1|2]": lista las direcciones que responden en I2C1 o I2C2 */
+     CMD_MPU_INIT, /* Comando "mpu_init": reinicia y despierta el MPU-6050 */
+     CMD_MPU_ID,   /* Comando "mpu_id": lee el registro WHO_AM_I (0x75) */
+     CMD_ACCEL,    /* Comando "accel": muestra la última muestra X, Y, Z del acelerómetro */
+     CMD_MPU_RATE, /* Comando "mpu_rate": muestras por segundo, perdidas y errores del muestreo a 1 kHz */
+-    CMD_CAPTURE,  /* Comando "capture": llena los arreglos de 512 muestras por eje */
+-    CMD_SEND,     /* Comando "send": imprime la captura en CSV (x,y,z en g) */
+-    CMD_RTC_SET_TIME, /* Comando "rtc_set_time <hh> <mm> <ss>": pone la hora y arranca el DS1307 */
+-    CMD_RTC_SET_DATE, /* Comando "rtc_set_date <dd> <mm> <yy> <dow>": pone la fecha */
+-    CMD_RTC_GET,      /* Comando "rtc_get": lee fecha, hora y estado (CH) del DS1307 */
+-    CMD_RTC_NEWYEAR,  /* Comando "rtc_newyear": pone 31/12/2026 23:59:55 y muestra en vivo el paso a 2027 */
+-    CMD_OLED,         /* Comando "oled [accel|rtc]": cambia la pantalla del OLED o muestra su estado */
++    CMD_OLED,         /* Comando "oled": estado del OLED (fps, errores, reinicios del bus) */
+     CMD_UNKNOWN  /* Cualquier texto que no coincida con la tabla de comandos */
+ } cmd_id_t;
+ 
+diff -ruN a/Core/common/commands.c b/Core/common/commands.c
+--- a/Core/common/commands.c	2026-12-13 20:29:24.227817473 +0000
++++ b/Core/common/commands.c	2026-12-13 20:29:24.234646475 +0000
+@@ -1,34 +1,20 @@
+ /* Core/common/commands.c — Qué hace cada comando; no hay código de UART en este archivo */
+ #include <stdio.h>
+-#include <stdlib.h>
+ #include "stm32f4xx_hal.h"
+ #include "commands.h"
+ #include "heartbeat.h"
+-#include "servo.h"     /* punto 7: servomotor MG996R en PB8 (TIM4_CH3) */
+-#include "mco.h"
+-#include "app_config.h"     /* APP_USE_MPU6050 / APP_USE_RTC: enciende o apaga grupos de comandos */
++#include "app_config.h"     /* APP_USE_MPU6050 / APP_USE_OLED: enciende o apaga grupos de comandos */
+ #include <string.h>
+ #if APP_USE_MPU6050
+ #include "mpu6050.h"
+ #endif
+-#if APP_USE_RTC
+-#include "ds1307.h"
+-#endif
+ #if APP_USE_OLED
++#include "i2c2.h"
+ #include "oled.h"
+ #include "display.h"
+ #endif
+ 
+ /* Prototipos de funciones que ejecutan los comandos con argumentos */
+-static void cmd_servo(const cmd_t *cmd, char *reply, size_t size);
+-static void cmd_servo_us(const cmd_t *cmd, char *reply, size_t size);
+-static void cmd_servo_sweep(const cmd_t *cmd, char *reply, size_t size);
+-static void servo_status(char *reply, size_t size);
+-static bool parse_u32(const char *text, uint32_t min, uint32_t max, uint32_t *out);
+-static void cmd_mco_status(char *reply, size_t size);
+-static void format_freq(uint32_t hz, char *out, size_t size);
+-static void cmd_mco_source(const cmd_t *cmd, char *reply, size_t size);
+-static void cmd_mco_div(const cmd_t *cmd, char *reply, size_t size);
+ #if APP_USE_MPU6050
+ static void cmd_i2c_scan(const cmd_t *cmd, char *reply, size_t size);
+ static void cmd_mpu_init(char *reply, size_t size);
+@@ -36,31 +22,6 @@
+ static void cmd_accel(char *reply, size_t size);
+ static void format_mg(int32_t mg, char *out, size_t size);
+ static void cmd_mpu_rate(char *reply, size_t size);
+-static void cmd_capture(char *reply, size_t size);
+-static void cmd_send(char *reply, size_t size);
+-static bool send_poll(char *reply, size_t size, bool *finished);
+-
+-/* Estado de "send": commands_poll() entrega una línea de la captura en cada llamada */
+-static bool     send_active = false;    /* true mientras se están imprimiendo las muestras */
+-static uint16_t send_index  = 0U;       /* siguiente muestra a imprimir */
+-static uint16_t send_total  = 0U;       /* cuántas muestras tiene la captura que se imprime */
+-static bool     send_header = false;    /* true: la próxima línea es el encabezado "x_g,y_g,z_g" */
+-#endif
+-#if APP_USE_RTC
+-/* Vigilancia de rtc_newyear: app_loop() llama a commands_poll() y este estado recuerda por dónde va */
+-#define RTC_WATCH_POLL_MS   20U     /* cada cuánto se lee el DS1307 (resolución de la medición) */
+-#define RTC_WATCH_EDGES     11U     /* 11 cambios de segundo = 10 s medidos entre el primero y el último */
+-static bool     watch_active = false;   /* true mientras se está mostrando el paso de año */
+-static uint8_t  watch_last_sec;         /* último segundo leído, para detectar el cambio */
+-static uint8_t  watch_edges;            /* cuántos cambios de segundo se han visto */
+-static uint32_t watch_first_tick;       /* HAL_GetTick() en el primer cambio de segundo */
+-static uint32_t watch_last_poll;        /* HAL_GetTick() de la última lectura */
+-static void cmd_rtc_set_time(const cmd_t *cmd, char *reply, size_t size);
+-static void cmd_rtc_set_date(const cmd_t *cmd, char *reply, size_t size);
+-static void cmd_rtc_get(char *reply, size_t size);
+-static void cmd_rtc_newyear(char *reply, size_t size);
+-static void format_rtc(const ds1307_time_t *t, char *out, size_t size);
+-static bool parse_dec(const char *text, uint32_t min, uint32_t max, uint8_t *out);
+ #endif
+ #if APP_USE_OLED
+ static void cmd_oled(const cmd_t *cmd, char *reply, size_t size);
+@@ -74,48 +35,16 @@
+         (void)snprintf(reply, size, "error: too many arguments"); // void indica que se descarta el valor devuelto por snprintf
+         return;
+     }
+-#if APP_USE_RTC
+-    watch_active = false;   /* cualquier comando nuevo detiene la vigilancia de rtc_newyear */
+-#endif
+-#if APP_USE_MPU6050
+-    send_active = false;    /* cualquier comando nuevo detiene un "send" a medias */
+-#endif
+     switch (cmd->id) {
+     case CMD_HELP: // muestra los comandos disponibles
+         (void)snprintf(reply, size,
+                        "general: help, info\r\n"
+-                       "mco:     mco, mco_source <hsi|lse|pll>, mco_div <1..5>\r\n"
+-                       "servo:   servo [0..%u], servo_us <%u..%u>, servo_sweep <0..%u deg/s>, servo_off\r\n"
+-                       "mpu6050: i2c_scan [1|2], mpu_init, mpu_id, accel, mpu_rate, capture, send\r\n"
+-                       "rtc:     rtc_set_time <hh> <mm> <ss>, rtc_set_date <dd> <mm> <yy> <dow 1=mon>, rtc_get, rtc_newyear\r\n"
+-                       "oled:    oled [accel|rtc]",   /* ~390 caracteres: cabe en reply[400] de app.c */
+-                       SERVO_MAX_DEG, SERVO_MIN_US, SERVO_MAX_US, SERVO_MAX_SPEED);
++                       "mpu6050: i2c_scan [1|2], mpu_init, mpu_id, accel, mpu_rate\r\n"
++                       "oled:    oled");   /* ~90 caracteres: cabe de sobra en reply[400] de app.c */
+         break;
+     case CMD_INFO: // reporta el periodo actual del LED heartbeat
+         (void)snprintf(reply, size, "blink %lu ms", (unsigned long)heartbeat_get_period());
+         break;
+-    case CMD_SERVO: // mueve el servo a un ángulo, o sin argumento muestra su estado
+-        cmd_servo(cmd, reply, size);
+-        break;
+-    case CMD_SERVO_US: // escribe el ancho del pulso directamente (calibración)
+-        cmd_servo_us(cmd, reply, size);
+-        break;
+-    case CMD_SERVO_SWEEP: // barrido automático 0 <-> 180 grados, lo avanza app_loop()
+-        cmd_servo_sweep(cmd, reply, size);
+-        break;
+-    case CMD_SERVO_OFF: // sin pulsos: el servo queda suelto
+-        servo_off();
+-        servo_status(reply, size);
+-        break;
+-    case CMD_MCO: // estado actual de MCO1
+-        cmd_mco_status(reply, size);
+-        break;
+-    case CMD_MCO_SOURCE: // cambia la señal que sale por MCO1
+-        cmd_mco_source(cmd, reply, size);
+-        break;
+-    case CMD_MCO_DIV: // cambia el prescaler de MCO1
+-        cmd_mco_div(cmd, reply, size);
+-        break;
+ #if APP_USE_MPU6050
+     case CMD_I2C_SCAN: // ¿quién responde en el bus I2C1?
+         cmd_i2c_scan(cmd, reply, size);
+@@ -132,46 +61,17 @@
+     case CMD_MPU_RATE: // ¿llegan 1000 muestras por segundo?
+         cmd_mpu_rate(reply, size);
+         break;
+-    case CMD_CAPTURE: // llena los arreglos de 512
+-        cmd_capture(reply, size);
+-        break;
+-    case CMD_SEND: // imprime la captura en CSV
+-        cmd_send(reply, size);
+-        break;
+ #else
+     case CMD_I2C_SCAN: // con APP_USE_MPU6050 = 0 los comandos existen pero avisan que el módulo está apagado
+     case CMD_MPU_INIT:
+     case CMD_MPU_ID:
+     case CMD_ACCEL:
+     case CMD_MPU_RATE:
+-    case CMD_CAPTURE:
+-    case CMD_SEND:
+         (void)snprintf(reply, size, "error: mpu6050 disabled in app_config.h");
+         break;
+ #endif
+-#if APP_USE_RTC
+-    case CMD_RTC_SET_TIME: // pone la hora y arranca el oscilador (CH = 0)
+-        cmd_rtc_set_time(cmd, reply, size);
+-        break;
+-    case CMD_RTC_SET_DATE: // pone la fecha
+-        cmd_rtc_set_date(cmd, reply, size);
+-        break;
+-    case CMD_RTC_GET: // lee fecha y hora: repetirlo muestra que los segundos avanzan
+-        cmd_rtc_get(reply, size);
+-        break;
+-    case CMD_RTC_NEWYEAR: // prueba del calendario: 31/12/2026 23:59:55 -> 01/01/2027 en vivo
+-        cmd_rtc_newyear(reply, size);
+-        break;
+-#else
+-    case CMD_RTC_SET_TIME:
+-    case CMD_RTC_SET_DATE:
+-    case CMD_RTC_GET:
+-    case CMD_RTC_NEWYEAR:
+-        (void)snprintf(reply, size, "error: rtc disabled in app_config.h");
+-        break;
+-#endif
+ #if APP_USE_OLED
+-    case CMD_OLED: // cambia la pantalla del OLED, o sin argumento muestra su estado
++    case CMD_OLED: // estado del OLED: imágenes por segundo, errores y reinicios del bus
+         cmd_oled(cmd, reply, size);
+         break;
+ #else
+@@ -186,179 +86,12 @@
+     }
+ }
+ 
+-/* ---- Servo (punto 7) -------------------------------------------------------------- */
+-
+-/* "servo [deg]": sin argumento muestra el estado; con argumento (0..180) mueve el servo.
+-   Responde enseguida: el timer genera los pulsos solo, nada en app_loop() espera al motor. */
+-static void cmd_servo(const cmd_t *cmd, char *reply, size_t size)
+-{
+-    uint32_t deg;
+-
+-    if (cmd->argc == 0U) {
+-        servo_status(reply, size);
+-    } else if (cmd->argc != 1U) {
+-        (void)snprintf(reply, size, "usage: servo [0..180]");
+-    } else if (!parse_u32(cmd->argv[0], 0U, SERVO_MAX_DEG, &deg)) {
+-        (void)snprintf(reply, size, "error: servo accepts 0 to %u degrees", SERVO_MAX_DEG);
+-    } else {
+-        (void)servo_set_angle(deg);
+-        servo_status(reply, size);
+-    }
+-}
+-
+-/* "servo_us <us>": escribe el ancho del pulso (SERVO_MIN_US..SERVO_MAX_US) directamente en CCR3. */
+-static void cmd_servo_us(const cmd_t *cmd, char *reply, size_t size)
+-{
+-    uint32_t us;
+-
+-    if (cmd->argc != 1U) {
+-        (void)snprintf(reply, size, "usage: servo_us <%u..%u>", SERVO_MIN_US, SERVO_MAX_US);
+-    } else if (!parse_u32(cmd->argv[0], SERVO_MIN_US, SERVO_MAX_US, &us)) {
+-        (void)snprintf(reply, size, "error: servo_us accepts %u to %u us", SERVO_MIN_US, SERVO_MAX_US);
+-    } else {
+-        (void)servo_set_pulse_us(us);
+-        servo_status(reply, size);
+-    }
+-}
+-
+-/* "servo_sweep <deg/s>": barrido continuo entre 0 y 180 grados (1..360 grados/s); 0 lo detiene
+-   y el servo se queda donde iba. Cualquier "servo" o "servo_us" también lo detiene. */
+-static void cmd_servo_sweep(const cmd_t *cmd, char *reply, size_t size)
+-{
+-    uint32_t speed;
+-
+-    if (cmd->argc != 1U) {
+-        (void)snprintf(reply, size, "usage: servo_sweep <0..%u deg/s>  (0 = stop)", SERVO_MAX_SPEED);
+-    } else if (!parse_u32(cmd->argv[0], 0U, SERVO_MAX_SPEED, &speed)) {
+-        (void)snprintf(reply, size, "error: servo_sweep accepts 0 to %u deg/s", SERVO_MAX_SPEED);
+-    } else {
+-        (void)servo_sweep(speed);
+-        servo_status(reply, size);
+-    }
+-}
+-
+-/* Una línea con todo lo que se puede verificar con el osciloscopio:
+-   "servo: 90 deg, pulse 1500 us (duty 7.50 %), 50 Hz on PB8 TIM4_CH3, sweep off"
+-   duty = pulso / 20000 us x 100 = pulso / 200 (en %); los centésimos son (pulso % 200) / 2. */
+-static void servo_status(char *reply, size_t size)
+-{
+-    uint32_t us = servo_get_pulse_us();
+-    char sweep[24];
+-
+-    if (!servo_is_on()) {
+-        (void)snprintf(reply, size, "servo: off (no pulses, PB8 low), last angle %lu deg",
+-                       (unsigned long)servo_get_angle());
+-        return;
+-    }
+-    if (servo_get_sweep_speed() > 0U) {
+-        (void)snprintf(sweep, sizeof sweep, "sweep %lu deg/s", (unsigned long)servo_get_sweep_speed());
+-    } else {
+-        (void)snprintf(sweep, sizeof sweep, "sweep off");
+-    }
+-    (void)snprintf(reply, size, "servo: %lu deg, pulse %lu us (duty %lu.%02lu %%), 50 Hz on PB8 TIM4_CH3, %s",
+-                   (unsigned long)servo_get_angle(), (unsigned long)us,
+-                   (unsigned long)(us / 200U), (unsigned long)((us % 200U) / 2U), sweep);
+-}
+-
+-/* Convierte 'text' (entero decimal sin signo) y verifica que esté entre min y max. */
+-static bool parse_u32(const char *text, uint32_t min, uint32_t max, uint32_t *out)
+-{
+-    char *end = NULL;
+-    unsigned long value;
+-
+-    if ((text[0] < '0') || (text[0] > '9')) {   /* strtoul aceptaría "-5" o " 5": se exige un dígito */
+-        return false;
+-    }
+-    value = strtoul(text, &end, 10);
+-    if ((*end != '\0') || (value < min) || (value > max)) {
+-        return false;
+-    }
+-    *out = (uint32_t)value;
+-    return true;
+-}
+-
+-/* Escribe 'hz' en la unidad más cómoda (MHz, kHz o Hz) usando solo enteros.
+-   Si la división es exacta no muestra decimales ("20 MHz"); si no, muestra 2 ("33.33 MHz").
+-   Los decimales se truncan (no se redondean): 32768 Hz -> "32.76 kHz". */
+-static void format_freq(uint32_t hz, char *out, size_t size)
+-{
+-    uint32_t unit;      // cuántos Hz vale la unidad elegida: 1000000 (MHz) o 1000 (kHz)
+-    const char *name;   // texto de la unidad
+-
+-    if (hz >= 1000000U) {          // 1 MHz o más
+-        unit = 1000000U;
+-        name = "MHz";
+-    } else if (hz >= 1000U) {      // entre 1 kHz y 1 MHz
+-        unit = 1000U;
+-        name = "kHz";
+-    } else {                       // menos de 1 kHz: se escribe en Hz, sin decimales
+-        (void)snprintf(out, size, "%lu Hz", (unsigned long)hz);
+-        return;
+-    }
+-
+-    uint32_t whole = hz / unit;                   // parte entera:  33333333 / 1000000 = 33
+-    uint32_t cents = (hz % unit) / (unit / 100U); // centésimas:    333333 / 10000      = 33
+-
+-    if ((hz % unit) == 0U) {       // división exacta: sin decimales -> "20 MHz"
+-        (void)snprintf(out, size, "%lu %s", (unsigned long)whole, name);
+-    } else {                       // %02lu rellena con un 0 a la izquierda: 5 -> "05"
+-        (void)snprintf(out, size, "%lu.%02lu %s", (unsigned long)whole, (unsigned long)cents, name);
+-    }
+-}
+-
+-/* "mco": escribe la fuente, el prescaler y la frecuencia esperada en PA8. */
+-static void cmd_mco_status(char *reply, size_t size)
+-{
+-    char freq[16];                                       // ej. "33.33 MHz"
+-
+-    format_freq(mco_get_freq_hz(), freq, sizeof freq);   // convierte los Hz a texto con unidad
+-    (void)snprintf(reply, size, "mco1 (PA8): source %s, div %lu, %s",
+-                   mco_source_name(mco_get_source()),
+-                   (unsigned long)mco_get_div(), freq);
+-}
+-
+-/* "mco_source <hsi|lse|pll>": convierte el texto en una fuente y la aplica. */
+-static void cmd_mco_source(const cmd_t *cmd, char *reply, size_t size)
+-{
+-    mco_src_t src;
+-
+-    if (cmd->argc != 1U) { // exige exactamente 1 argumento
+-        (void)snprintf(reply, size, "usage: mco_source <hsi|lse|pll>");
+-    } else if (!mco_parse_source(cmd->argv[0], &src)) { // la palabra no es una fuente conocida
+-        (void)snprintf(reply, size, "error: '%s' is not hsi, lse or pll", cmd->argv[0]);
+-    } else if (!mco_set_source(src)) { // el oscilador de esa fuente no arrancó en mco_init()
+-        (void)snprintf(reply, size, "error: %s oscillator is not running", cmd->argv[0]);
+-    } else { // cambio aplicado: responde con el estado nuevo
+-        cmd_mco_status(reply, size);
+-    }
+-}
+-
+-/* "mco_div <1..5>": verifica que el argumento sea un entero de 1 a 5 y cambia el prescaler. */
+-static void cmd_mco_div(const cmd_t *cmd, char *reply, size_t size)
+-{
+-    char *end = NULL; // apuntará al carácter donde se detuvo strtol
+-    long div;         // divisor convertido
+-
+-    if (cmd->argc != 1U) { // exige exactamente 1 argumento
+-        (void)snprintf(reply, size, "usage: mco_div <1..5>");
+-        return;
+-    }
+-    div = strtol(cmd->argv[0], &end, 10); // texto -> número en base 10
+-    if ((end == cmd->argv[0]) || (*end != '\0')) { // no era un número completo
+-        (void)snprintf(reply, size, "error: '%s' is not a number", cmd->argv[0]);
+-    } else if ((div < 0L) || !mco_set_div((uint32_t)div)) { // fuera del rango 1..5
+-        (void)snprintf(reply, size, "error: mco_div accepts %u to %u", MCO_DIV_MIN, MCO_DIV_MAX);
+-    } else { // cambio aplicado: responde con el estado nuevo
+-        cmd_mco_status(reply, size);
+-    }
+-}
+-
+ #if APP_USE_MPU6050
+ /* ---- Comandos del acelerómetro MPU-6050 (etapa 1: lectura simple) ------- */
+ 
+ /* "i2c_scan [1|2]": recorre 0x08..0x77 del bus elegido (1 por defecto) y escribe las direcciones
+    que respondieron con ACK. I2C1: debe aparecer 0x68 (GY-521 con AD0 a GND).
+-   I2C2: deben aparecer 0x3C (OLED), 0x50 (EEPROM del Tiny RTC) y 0x68 (DS1307). */
++   I2C2: debe aparecer 0x3C (OLED). */
+ static void cmd_i2c_scan(const cmd_t *cmd, char *reply, size_t size)
+ {
+     uint8_t found[8];                                    // guarda hasta 8 direcciones encontradas
+@@ -372,11 +105,11 @@
+         (void)snprintf(reply, size, "usage: i2c_scan [1|2]");
+         return;
+     }
+-#if APP_USE_RTC
++#if APP_USE_OLED
+     count = (bus == 2U) ? i2c2_ScanBus(found, sizeof found) : i2c1_ScanBus(found, sizeof found);
+ #else
+     if (bus == 2U) {
+-        (void)snprintf(reply, size, "error: i2c2 is part of rtc, disabled in app_config.h");
++        (void)snprintf(reply, size, "error: i2c2 is part of oled, disabled in app_config.h");
+         return;
+     }
+     count = i2c1_ScanBus(found, sizeof found);
+@@ -459,75 +192,6 @@
+                    (unsigned long)st.recoveries);
+ }
+ 
+-/* "capture": las próximas 512 muestras se guardan en los arreglos (tarda 512 ms).
+-   El muestreo y la "última muestra" siguen funcionando igual durante la captura. */
+-static void cmd_capture(char *reply, size_t size)
+-{
+-    if (!mpu6050_capture_start()) {
+-        (void)snprintf(reply, size, "error: no samples arriving (check mpu_rate)");
+-    } else {
+-        (void)snprintf(reply, size, "capturing %u samples at %u Hz (%u ms), then type send",
+-                       MPU6050_CAPTURE_LEN, MPU6050_SAMPLE_RATE_HZ,
+-                       (unsigned)((MPU6050_CAPTURE_LEN * 1000U) / MPU6050_SAMPLE_RATE_HZ));
+-    }
+-}
+-
+-/* "send": imprime la captura completa en CSV. Aquí solo se responde cuántas muestras van;
+-   el encabezado y las 512 líneas los entrega commands_poll() una por una (no caben en una sola respuesta). */
+-static void cmd_send(char *reply, size_t size)
+-{
+-    if (mpu6050_capture_busy()) {
+-        (void)snprintf(reply, size, "error: capture in progress (%u/%u), try again",
+-                       (unsigned)mpu6050_capture_count(), MPU6050_CAPTURE_LEN);
+-        return;
+-    }
+-    send_total = mpu6050_capture_count();
+-    if (send_total == 0U) {
+-        (void)snprintf(reply, size, "error: nothing captured yet (type capture)");
+-        return;
+-    }
+-    send_index  = 0U;
+-    send_header = true;
+-    send_active = true;
+-    (void)snprintf(reply, size, "sending %u samples at %u Hz, CSV in g:", (unsigned)send_total,
+-                   MPU6050_SAMPLE_RATE_HZ);
+-}
+-
+-/* Una línea de "send" por llamada: "x,y,z" en g con 3 decimales. *finished = true en la última. */
+-static bool send_poll(char *reply, size_t size, bool *finished)
+-{
+-    mpu6050_accel_t a;
+-    char gx[12];
+-    char gy[12];
+-    char gz[12];
+-
+-    if (!send_active) {
+-        return false;
+-    }
+-    if (send_header) {                               /* primera línea: nombres de las columnas */
+-        send_header = false;
+-        (void)snprintf(reply, size, "x_g,y_g,z_g");
+-        return true;
+-    }
+-    if (!mpu6050_capture_get(send_index, &a)) {     /* no debería pasar: la captura cambió */
+-        send_active = false;
+-        *finished = true;
+-        (void)snprintf(reply, size, "error: capture changed while sending");
+-        return true;
+-    }
+-    /* Los arreglos guardan cuentas crudas (int16_t); la conversión a g se hace aquí, al imprimir */
+-    format_mg(mpu6050_raw_to_mg(a.x), gx, sizeof gx);
+-    format_mg(mpu6050_raw_to_mg(a.y), gy, sizeof gy);
+-    format_mg(mpu6050_raw_to_mg(a.z), gz, sizeof gz);
+-    (void)snprintf(reply, size, "%s,%s,%s", gx, gy, gz);   /* sin índice: al graficar, i sería una recta que tapa las demás trazas */
+-    send_index++;
+-    if (send_index >= send_total) {
+-        send_active = false;
+-        *finished = true;
+-    }
+-    return true;
+-}
+-
+ /* Escribe mili-g como g con 3 decimales usando solo enteros: -1234 mg -> "-1.234".
+    El signo se maneja aparte para que -0.5 g no salga como "0.-500". */
+ static void format_mg(int32_t mg, char *out, size_t size)
+@@ -540,209 +204,34 @@
+ }
+ #endif /* APP_USE_MPU6050 */
+ 
+-#if APP_USE_RTC
+-/* ---- Comandos del reloj DS1307 (punto 4) ---------------------------------- */
+-
+-static const char *const day_names[8] = { "???", "mon", "tue", "wed", "thu", "fri", "sat", "sun" };
+-
+-/* Convierte texto decimal a número y verifica min..max. false si no es número o está fuera de rango. */
+-static bool parse_dec(const char *text, uint32_t min, uint32_t max, uint8_t *out)
+-{
+-    char *end = NULL;
+-    unsigned long value = strtoul(text, &end, 10);
+-
+-    if ((end == text) || (*end != '\0') || (value < min) || (value > max)) {
+-        return false;
+-    }
+-    *out = (uint8_t)value;
+-    return true;
+-}
+-
+-/* "rtc_set_time <hh> <mm> <ss>": valida, escribe 0x00..0x02 (CH = 0, 24 h) y lee de vuelta. */
+-static void cmd_rtc_set_time(const cmd_t *cmd, char *reply, size_t size)
+-{
+-    uint8_t h;
+-    uint8_t m;
+-    uint8_t s;
+-    ds1307_time_t t;
+-
+-    if (cmd->argc != 3U) {
+-        (void)snprintf(reply, size, "usage: rtc_set_time <hh> <mm> <ss>   (24 h, e.g. rtc_set_time 14 30 00)");
+-        return;
+-    }
+-    if (!parse_dec(cmd->argv[0], 0U, 23U, &h) || !parse_dec(cmd->argv[1], 0U, 59U, &m) ||
+-        !parse_dec(cmd->argv[2], 0U, 59U, &s)) {
+-        (void)snprintf(reply, size, "error: hh 0..23, mm 0..59, ss 0..59");
+-        return;
+-    }
+-    if (!ds1307_set_time(h, m, s) || !ds1307_read(&t)) {     // escribe y lee de vuelta para confirmar
+-        (void)snprintf(reply, size, "error: rtc does not answer at 0x%02X on i2c2", DS1307_ADDR_7BIT);
+-        return;
+-    }
+-    (void)snprintf(reply, size, "ok: time %02u:%02u:%02u (%s)", t.hours, t.minutes, t.seconds,
+-                   t.running ? "running" : "stopped");
+-}
+-
+-/* "rtc_set_date <dd> <mm> <yy> <dow>": valida (incluye días por mes y año bisiesto) y escribe 0x03..0x06. */
+-static void cmd_rtc_set_date(const cmd_t *cmd, char *reply, size_t size)
+-{
+-    static const uint8_t days_in_month[13] = { 0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+-    uint8_t d;
+-    uint8_t mo;
+-    uint8_t y;
+-    uint8_t dow;
+-    uint8_t max_day;
+-    ds1307_time_t t;
+-
+-    if (cmd->argc != 4U) {
+-        (void)snprintf(reply, size, "usage: rtc_set_date <dd> <mm> <yy> <dow 1=mon..7=sun>   (e.g. rtc_set_date 05 12 26 6)");
+-        return;
+-    }
+-    if (!parse_dec(cmd->argv[1], 1U, 12U, &mo) || !parse_dec(cmd->argv[2], 0U, 99U, &y) ||
+-        !parse_dec(cmd->argv[3], 1U, 7U, &dow)) {
+-        (void)snprintf(reply, size, "error: mm 1..12, yy 0..99, dow 1..7");
+-        return;
+-    }
+-    max_day = days_in_month[mo];
+-    if ((mo == 2U) && ((y % 4U) == 0U)) {   /* 2000..2099: bisiesto si yy es múltiplo de 4 */
+-        max_day = 29U;
+-    }
+-    if (!parse_dec(cmd->argv[0], 1U, max_day, &d)) {
+-        (void)snprintf(reply, size, "error: day must be 1..%u for month %u", max_day, mo);
+-        return;
+-    }
+-    if (!ds1307_set_date(d, mo, y, dow) || !ds1307_read(&t)) {
+-        (void)snprintf(reply, size, "error: rtc does not answer at 0x%02X on i2c2", DS1307_ADDR_7BIT);
+-        return;
+-    }
+-    (void)snprintf(reply, size, "ok: date 20%02u-%02u-%02u %s", t.year, t.month, t.date,
+-                   day_names[(t.day_of_week <= 7U) ? t.day_of_week : 0U]);
+-}
+-
+-/* "rtc_get": fecha, hora y estado. Escribirlo varias veces muestra que los segundos avanzan
+-   (o que no avanzan si CH = 1: oscilador detenido). */
+-static void cmd_rtc_get(char *reply, size_t size)
+-{
+-    ds1307_time_t t;
+-
+-    if (!ds1307_read(&t)) {
+-        (void)snprintf(reply, size, "error: rtc does not answer at 0x%02X on i2c2", DS1307_ADDR_7BIT);
+-        return;
+-    }
+-    format_rtc(&t, reply, size);
+-}
+-
+-/* Escribe "2026-12-31 23:59:55 thu (running)". La usan rtc_get y la vigilancia de rtc_newyear. */
+-static void format_rtc(const ds1307_time_t *t, char *out, size_t size)
+-{
+-    (void)snprintf(out, size, "20%02u-%02u-%02u %02u:%02u:%02u %s (%s)",
+-                   t->year, t->month, t->date, t->hours, t->minutes, t->seconds,
+-                   day_names[(t->day_of_week <= 7U) ? t->day_of_week : 0U],
+-                   t->running ? "running" : "stopped: CH = 1, use rtc_set_time");
+-}
+-
+-/* "rtc_newyear": con una sola instrucción prueba el calendario del DS1307.
+-   Pone jueves 31/12/2026 23:59:55 y activa la vigilancia: commands_poll() imprime cada segundo nuevo
+-   y, tras 10 s, compara lo que contó el RTC contra HAL_GetTick() y revisa que llegó a viernes 01/01/2027.
+-   Ojo: borra la hora real; después hay que volver a ponerla con rtc_set_date y rtc_set_time. */
+-static void cmd_rtc_newyear(char *reply, size_t size)
+-{
+-    ds1307_time_t t;
+-
+-    /* primero la fecha y luego la hora: la hora es la que arranca el reloj (CH = 0) */
+-    if (!ds1307_set_date(31U, 12U, 26U, 4U) || !ds1307_set_time(23U, 59U, 55U) || !ds1307_read(&t)) {
+-        (void)snprintf(reply, size, "error: rtc does not answer at 0x%02X on i2c2", DS1307_ADDR_7BIT);
+-        return;
+-    }
+-    watch_last_sec  = t.seconds;
+-    watch_edges     = 0U;
+-    watch_last_poll = HAL_GetTick();
+-    watch_active    = true;
+-    (void)snprintf(reply, size, "ok: set 2026-12-31 23:59:55 thu, watching 10 s (any command stops it)");
+-}
+-#endif /* APP_USE_RTC */
+-
+ #if APP_USE_OLED
+-/* ---- Comando del OLED (punto 8) ------------------------------------------------ */
++/* ---- Comando del OLED ------------------------------------------------ */
+ 
+-/* "oled": estado (pantalla actual, imágenes por segundo, errores).
+-   "oled accel" u "oled 1": pantalla del acelerómetro. "oled rtc" u "oled 2": reloj y servo.
+-   Solo cambia una variable: la pantalla nueva aparece en el siguiente cuadro (~100 ms). */
++/* "oled": estado del OLED (imágenes por segundo, imágenes enviadas, errores y reinicios del bus I2C2).
++   No recibe argumentos: por ahora hay una sola pantalla (la bolita del acelerómetro). */
+ static void cmd_oled(const cmd_t *cmd, char *reply, size_t size)
+ {
+-    display_screen_t s;
+-
+-    if (cmd->argc > 1U) {
+-        (void)snprintf(reply, size, "usage: oled [accel|rtc]   (or oled 1 / oled 2)");
++    if (cmd->argc > 0U) {
++        (void)snprintf(reply, size, "usage: oled");
+         return;
+     }
+-    if (cmd->argc == 1U) {
+-        if (!display_parse_screen(cmd->argv[0], &s)) {
+-            (void)snprintf(reply, size, "error: '%s' is not accel (1) or rtc (2)", cmd->argv[0]);
+-            return;
+-        }
+-        display_set_screen(s);
+-    }
+     if (!oled_is_present()) {
+-        (void)snprintf(reply, size, "oled: screen %s, but no answer at 0x%02X on i2c2 (retrying every 2 s)",
+-                       display_screen_name(display_get_screen()), OLED_ADDR_7BIT);
++        (void)snprintf(reply, size, "oled: no answer at 0x%02X on i2c2 (retrying every 2 s)", OLED_ADDR_7BIT);
+         return;
+     }
+-    (void)snprintf(reply, size, "oled: screen %s, %lu fps, frames %lu, errors %lu, i2c2 bus resets %lu",
+-                   display_screen_name(display_get_screen()), (unsigned long)display_fps(),
+-                   (unsigned long)oled_frame_count(), (unsigned long)oled_error_count(),
+-                   (unsigned long)i2c2_recovery_count());
++    (void)snprintf(reply, size, "oled: %lu fps, frames %lu, errors %lu, i2c2 bus resets %lu",
++                   (unsigned long)display_fps(), (unsigned long)oled_frame_count(),
++                   (unsigned long)oled_error_count(), (unsigned long)i2c2_recovery_count());
+ }
+ #endif /* APP_USE_OLED */
+ 
+-/* Se llama en cada vuelta de app_loop(). Sin trabajo pendiente devuelve false enseguida. */
++/* Se llama en cada vuelta de app_loop(). Sirve para comandos que siguen escribiendo líneas después
++   de responder (en el examen eran "send" y "rtc_newyear"). Por ahora ninguno lo hace: devuelve false.
++   Se deja porque los reportes periódicos del juego (score, lives) podrán salir por aquí. */
+ bool commands_poll(char *reply, size_t size, bool *finished)
+ {
+-    *finished = false;
+-#if APP_USE_MPU6050
+-    if (send_poll(reply, size, finished)) {  /* "send" en curso: entrega la siguiente línea */
+-        return true;
+-    }
+-#endif
+-#if APP_USE_RTC
+-    ds1307_time_t t;
+-    uint32_t now = HAL_GetTick();
+-    size_t used;
+-
+-    if ((!watch_active) || ((now - watch_last_poll) < RTC_WATCH_POLL_MS)) {
+-        return false;                       /* nada que vigilar, o todavía no toca leer */
+-    }
+-    watch_last_poll = now;
+-    if (!ds1307_read(&t)) {
+-        watch_active = false;
+-        *finished = true;
+-        (void)snprintf(reply, size, "error: rtc stopped answering");
+-        return true;
+-    }
+-    if (t.seconds == watch_last_sec) {
+-        return false;                       /* el segundo no ha cambiado: nada que imprimir */
+-    }
+-    watch_last_sec = t.seconds;
+-    if (watch_edges == 0U) {
+-        watch_first_tick = now;             /* se mide desde el primer cambio: el primer segundo,
+-                                               que pudo quedar incompleto al escribir la hora, no cuenta */
+-    }
+-    watch_edges++;
+-    format_rtc(&t, reply, size);
+-    if (watch_edges >= RTC_WATCH_EDGES) {   /* último: compara contra el SysTick y revisa el calendario */
+-        bool calendar_ok = (t.year == 27U) && (t.month == 1U) && (t.date == 1U) &&
+-                           (t.hours == 0U) && (t.minutes == 0U) && (t.day_of_week == 5U);
+-        used = strlen(reply);
+-        (void)snprintf(&reply[used], size - used, "\r\ndone: rtc %u s, tick %lu ms, new year %s",
+-                       (unsigned)(RTC_WATCH_EDGES - 1U), (unsigned long)(now - watch_first_tick),
+-                       calendar_ok ? "ok" : "FAILED");
+-        watch_active = false;
+-        *finished = true;
+-    }
+-    return true;
+-#else
+-    (void)reply;
++    (void)reply;            /* sin uso por ahora: (void) evita la advertencia "unused parameter" */
+     (void)size;
++    *finished = false;
+     return false;
+-#endif
+ }
+diff -ruN a/Core/common/display.c b/Core/common/display.c
+--- a/Core/common/display.c	2026-12-13 20:29:24.227857385 +0000
++++ b/Core/common/display.c	2026-12-13 20:29:24.234661604 +0000
+@@ -1,9 +1,9 @@
+-/* Core/common/display.c — Dibuja la pantalla elegida y la envía al OLED sin bloquear (punto 8)
++/* Core/common/display.c — Dibuja la pantalla y la envía al OLED sin bloquear
+  *
+  * Ciclo de trabajo (todo desde app_loop, nada en interrupciones):
+  *
+  *   ¿el OLED terminó de enviar la imagen anterior y pasaron >= 100 ms?
+- *       sí -> 1. leer los datos (última muestra del MPU, o la hora del DS1307: ~1 ms)
++ *       sí -> 1. leer la última muestra del MPU (no toca el bus I2C1)
+  *             2. dibujar la pantalla en el framebuffer (RAM, < 1 ms)
+  *             3. oled_flush_start(): oled_poll() la envía por DMA en 8 pedazos (~100 ms)
+  *       no -> no hacer nada y retornar enseguida
+@@ -17,13 +17,9 @@
+ #include "app_config.h"
+ #include "display.h"
+ #include "oled.h"
+-#include "servo.h"
+ #if APP_USE_MPU6050
+ #include "mpu6050.h"
+ #endif
+-#if APP_USE_RTC
+-#include "ds1307.h"
+-#endif
+ 
+ #define FRAME_PERIOD_MS   100U     /* como máximo 10 imágenes por segundo */
+ #define RETRY_PERIOD_MS   2000U    /* si el OLED no responde, se reintenta cada 2 s */
+@@ -43,7 +39,6 @@
+ #define BALL_SIGN_X  (-1)
+ #define BALL_SIGN_Y  (1)
+ 
+-static display_screen_t screen = DISPLAY_ACCEL;
+ static bool     started = false;            /* true si display_init() encontró el OLED alguna vez */
+ static uint32_t last_frame_tick = 0U;
+ static uint32_t last_retry_tick = 0U;
+@@ -58,7 +53,6 @@
+ #endif
+ 
+ static void draw_accel(void);
+-static void draw_rtc(void);
+ static void format_g(int32_t mg, char *out, size_t size);
+ static int16_t clamp16(int32_t v, int16_t lo, int16_t hi);
+ 
+@@ -98,52 +92,18 @@
+     last_frame_tick = now;
+ 
+     oled_clear();                                        /* 5. dibuja la pantalla nueva en RAM */
+-    if (screen == DISPLAY_RTC) {
+-        draw_rtc();
+-    } else {
+-        draw_accel();
+-    }
++    draw_accel();
+     if (oled_flush_start()) {                            /* 6. y la manda (oled_poll hace el resto) */
+         fps_window_frames++;
+     }
+ }
+ 
+-void display_set_screen(display_screen_t s)
+-{
+-    if (s < DISPLAY_COUNT) {
+-        screen = s;
+-        last_frame_tick = HAL_GetTick() - FRAME_PERIOD_MS;   /* redibuja en cuanto el OLED esté libre */
+-    }
+-}
+-
+-display_screen_t display_get_screen(void)
+-{
+-    return screen;
+-}
+-
+-bool display_parse_screen(const char *text, display_screen_t *s)
+-{
+-    if ((strcmp(text, "accel") == 0) || (strcmp(text, "1") == 0)) {
+-        *s = DISPLAY_ACCEL;
+-    } else if ((strcmp(text, "rtc") == 0) || (strcmp(text, "2") == 0)) {
+-        *s = DISPLAY_RTC;
+-    } else {
+-        return false;
+-    }
+-    return true;
+-}
+-
+-const char *display_screen_name(display_screen_t s)
+-{
+-    return (s == DISPLAY_RTC) ? "rtc" : "accel";
+-}
+-
+ uint32_t display_fps(void)
+ {
+     return fps;
+ }
+ 
+-/* ---- Pantalla 1: acelerómetro ------------------------------------------------- */
++/* ---- Pantalla: acelerómetro ------------------------------------------------- */
+ 
+ /*  +----------------+  ACCEL 1kHz
+  *  |                |  X +0.12
+@@ -210,53 +170,6 @@
+ #endif
+ }
+ 
+-/* ---- Pantalla 2: reloj y servo ---------------------------------------------------- */
+-
+-/*  RTC sab 06/12/2026
+- *    14:30:05          (letras dobles)
+- *  -------------------
+- *  SERVO PB8  barrido      ("barrido" solo si servo_sweep está activo)
+- *  90 grados  1500us
+- */
+-static void draw_rtc(void)
+-{
+-    char line[32];
+-
+-#if APP_USE_RTC
+-    static const char *const dias[8] = { "???", "lun", "mar", "mie", "jue", "vie", "sab", "dom" };
+-    ds1307_time_t t;
+-
+-    if (ds1307_read(&t)) {                                    /* ~1 ms: 7 bytes a 100 kHz */
+-        (void)snprintf(line, sizeof line, "RTC %s %02u/%02u/20%02u",
+-                       dias[(t.day_of_week <= 7U) ? t.day_of_week : 0U], t.date, t.month, t.year);
+-        oled_text(0, 0, line, 1);
+-        (void)snprintf(line, sizeof line, "%02u:%02u:%02u", t.hours, t.minutes, t.seconds);
+-        oled_text(16, 12, line, 2);                           /* 8 letras x 12 px = 96 px de ancho */
+-        if (!t.running) {
+-            oled_text(0, 30, "detenido: CH = 1", 1);
+-        }
+-    } else {
+-        oled_text(0, 0, "RTC", 1);
+-        oled_text(0, 14, "sin respuesta", 1);
+-        oled_text(0, 24, "en 0x68 (i2c2)", 1);
+-    }
+-#else
+-    oled_text(0, 0, "RTC off", 1);
+-#endif
+-
+-    oled_hline(0, 40, OLED_WIDTH);                            /* línea que separa reloj y servo */
+-
+-    /* Servo: ángulo actual y el ancho de pulso que TIM4_CH3 está generando en PB8 */
+-    oled_text(0, 44, (servo_get_sweep_speed() > 0U) ? "SERVO PB8  barrido" : "SERVO MG996R PB8", 1);
+-    if (servo_is_on()) {
+-        (void)snprintf(line, sizeof line, "%3lu grados %4luus",
+-                       (unsigned long)servo_get_angle(), (unsigned long)servo_get_pulse_us());
+-    } else {
+-        (void)snprintf(line, sizeof line, "apagado (sin pulso)");
+-    }
+-    oled_text(0, 55, line, 1);
+-}
+-
+ /* ---- Auxiliares ---------------------------------------------------------------- */
+ 
+ /* mili-g -> "+0.12" (2 decimales, se trunca). El signo va aparte para que -0.05 no salga "0.-05". */
+diff -ruN a/Core/common/display.h b/Core/common/display.h
+--- a/Core/common/display.h	2026-12-13 20:29:24.227875521 +0000
++++ b/Core/common/display.h	2026-12-13 20:29:24.234673751 +0000
+@@ -1,11 +1,11 @@
+-/* Core/common/display.h — Las pantallas del OLED (punto 8) y cuándo se redibujan
++/* Core/common/display.h — La pantalla del OLED y cuándo se redibuja
+  *
+  * Pantalla "accel": un cuadrado con una bolita que rueda según la inclinación (ejes X, Y del MPU-6050).
+  *                   La bolita es llena si Z > 0 (sensor boca arriba) y hueca si Z < 0 (boca abajo).
+  *                   A la derecha, los valores de X, Y, Z en g.
+- * Pantalla "rtc":   fecha y hora del DS1307 y el estado del servo (PWM en PB8, TIM4_CH3).
+  *
+- * Se cambia de pantalla con el comando UART "oled accel" / "oled rtc" (o "oled 1" / "oled 2").
++ * Por ahora es la única pantalla: sirve para comprobar que el OLED y el MPU-6050 funcionan juntos.
++ * La pantalla del Breakout la reemplazará en la etapa del juego.
+  */
+ #ifndef DISPLAY_H
+ #define DISPLAY_H
+@@ -13,18 +13,8 @@
+ #include <stdbool.h>
+ #include <stdint.h>
+ 
+-typedef enum {
+-    DISPLAY_ACCEL = 0,   /* pantalla 1 */
+-    DISPLAY_RTC,         /* pantalla 2 */
+-    DISPLAY_COUNT        /* cuántas pantallas hay */
+-} display_screen_t;
+-
+-bool             display_init(void);                       /* configura el OLED; false si no responde en 0x3C */
+-void             display_poll(void);                       /* llamar en cada vuelta de app_loop() */
+-void             display_set_screen(display_screen_t s);   /* cambia la pantalla (se ve en el siguiente cuadro) */
+-display_screen_t display_get_screen(void);
+-bool             display_parse_screen(const char *text, display_screen_t *s);   /* "accel"/"1", "rtc"/"2" */
+-const char      *display_screen_name(display_screen_t s);
+-uint32_t         display_fps(void);                        /* imágenes por segundo enviadas al OLED */
++bool     display_init(void);                       /* configura el OLED; false si no responde en 0x3C */
++void     display_poll(void);                       /* llamar en cada vuelta de app_loop() */
++uint32_t display_fps(void);                        /* imágenes por segundo enviadas al OLED */
+ 
+ #endif /* DISPLAY_H */
+diff -ruN a/Core/common/ds1307.c b/Core/common/ds1307.c
+--- a/Core/common/ds1307.c	2026-12-13 20:29:24.227840955 +0000
++++ b/Core/common/ds1307.c	1970-01-01 00:00:00.000000000 +0000
+@@ -1,345 +0,0 @@
+-/* Core/common/ds1307.c — Bus I2C2 (compartido por el DS1307 y el OLED) y reloj DS1307 (punto 4)
+- *
+- * Mismo estilo que mpu6050.c: cada función del DS1307 hace una transacción I2C bloqueante y devuelve
+- * false si el chip no contesta, para que el comando muestre el error por UART.
+- *
+- * El bus I2C2 lo comparten dos chips: el DS1307 (0x68) y el OLED SSD1306 (0x3C, punto 8).
+- * El OLED envía su imagen por DMA (DMA1 Stream 7, canal 7 = I2C2_TX), por pedazos de 128 bytes.
+- * Regla para compartir: antes de cualquier transacción bloqueante se espera a que termine el
+- * pedazo del OLED que esté en curso (i2c2_wait_free). Como el OLED solo arranca pedazos nuevos
+- * desde app_loop(), nunca hay dos transacciones a la vez.
+- *
+- * Idea clave del DS1307: la hora vive en 7 registros (0x00..0x06) guardados en BCD.
+- * BCD = cada dígito decimal en 4 bits: 45 segundos se guarda como 0x45 (0100 0101), no como 0x2D.
+- * Por eso al leer se convierte BCD -> binario y al escribir binario -> BCD.
+- */
+-#include "stm32f4xx_hal.h"
+-#include "system.h"
+-#include "ds1307.h"
+-#include "i2c_recover.h"
+-
+-#define I2C_TIMEOUT_MS     10U                          /* espera máxima por transacción */
+-#define DS1307_ADDR_HAL    (DS1307_ADDR_7BIT << 1)      /* la HAL pide la dirección corrida 1 bit: 0x68 -> 0xD0 */
+-
+-#define DS1307_CH_BIT      0x80U   /* registro 0x00, bit 7: Clock Halt (1 = oscilador detenido) */
+-#define DS1307_12H_BIT     0x40U   /* registro 0x02, bit 6: 1 = modo 12 h, 0 = modo 24 h */
+-
+-#define I2C2_WAIT_FREE_MS  20U    /* un pedazo del OLED (130 bytes a 100 kHz) dura ~12 ms */
+-
+-static I2C_HandleTypeDef hi2c2;          /* manejador de I2C2 (lo usan el DS1307 y el OLED) */
+-static DMA_HandleTypeDef hdma_i2c2_tx;   /* DMA1 Stream 7, canal 7: I2C2_TX (RM0383, Table 27) */
+-
+-static uint8_t bcd_to_bin(uint8_t bcd);
+-static uint8_t bin_to_bcd(uint8_t bin);
+-static bool    ds1307_read_regs(uint8_t reg, uint8_t *data, uint16_t len);
+-static bool    ds1307_write_regs(uint8_t reg, uint8_t *data, uint16_t len);
+-static void    i2c2_bus_setup(void);
+-static uint32_t i2c2_recoveries = 0U;    /* veces que se desbloqueó y reinició I2C2 */
+-
+-/* ---- Bus I2C2 ------------------------------------------------------------ */
+-
+-/* Configura relojes, pines, el periférico I2C2 en Standard mode (100 kHz) y su DMA de transmisión. */
+-void i2c2_Init(void)
+-{
+-    /* 1. Relojes: puerto B (pines) e I2C2 (vive en APB1 = 50 MHz) */
+-    __HAL_RCC_GPIOB_CLK_ENABLE();
+-    __HAL_RCC_I2C2_CLK_ENABLE();
+-
+-    /* 2 a 4. Bus clear, pines, periférico y DMA (ver i2c2_bus_setup) */
+-    i2c2_bus_setup();
+-
+-    /* 5. Interrupciones. Con DMA la HAL igual necesita las de I2C2: al terminar el DMA espera
+-          el evento BTF (último byte enviado) para generar el STOP. Prioridad 3: la más baja,
+-          el OLED puede esperar; el MPU (1) y la UART (2) no. */
+-    HAL_NVIC_SetPriority(DMA1_Stream7_IRQn, 3, 0);
+-    HAL_NVIC_EnableIRQ(DMA1_Stream7_IRQn);
+-    HAL_NVIC_SetPriority(I2C2_EV_IRQn, 3, 0);
+-    HAL_NVIC_EnableIRQ(I2C2_EV_IRQn);
+-    HAL_NVIC_SetPriority(I2C2_ER_IRQn, 3, 0);
+-    HAL_NVIC_EnableIRQ(I2C2_ER_IRQn);
+-}
+-
+-/* Desbloquea y reinicia I2C2 y su DMA. La llaman i2c2_wait_free() y el OLED cuando una
+-   transferencia no termina o el bit BUSY quedó pegado (cable flojo, reset a mitad de un byte). */
+-void i2c2_recover(void)
+-{
+-    HAL_NVIC_DisableIRQ(I2C2_EV_IRQn);
+-    HAL_NVIC_DisableIRQ(I2C2_ER_IRQn);
+-    HAL_NVIC_DisableIRQ(DMA1_Stream7_IRQn);
+-    i2c2_bus_setup();                          /* HAL_DMA_Init también detiene un DMA a medias */
+-    i2c2_recoveries++;
+-    HAL_NVIC_EnableIRQ(DMA1_Stream7_IRQn);
+-    HAL_NVIC_EnableIRQ(I2C2_EV_IRQn);
+-    HAL_NVIC_EnableIRQ(I2C2_ER_IRQn);
+-}
+-
+-uint32_t i2c2_recovery_count(void)
+-{
+-    return i2c2_recoveries;
+-}
+-
+-/* Pines, periférico y DMA de I2C2 desde cero. Primero el "bus clear" (i2c_recover.h) y el reset
+-   de I2C2 por RCC: si un esclavo quedó con SDA en 0 o el bit BUSY quedó pegado, esto lo libera. */
+-static void i2c2_bus_setup(void)
+-{
+-    GPIO_InitTypeDef gpio = {0};
+-
+-    (void)i2c_bus_clear(GPIOB, GPIO_PIN_10, GPIO_PIN_9);
+-    __HAL_RCC_I2C2_FORCE_RESET();
+-    __HAL_RCC_I2C2_RELEASE_RESET();
+-    hi2c2.State = HAL_I2C_STATE_RESET;          /* la HAL vuelve a configurarlo todo */
+-
+-    /* 2. Pines (datasheet, Table 9): PB10 = I2C2_SCL con AF4, PB9 = I2C2_SDA con AF9.
+-          Ojo: cada pin lleva un AF distinto, por eso se configuran por separado.
+-          Open-drain y sin pull interno: las pull-ups son dos resistencias de 4.7 kΩ en la breadboard,
+-          de PB10 a 3V3 y de PB9 a 3V3 (las del módulo Tiny RTC se quitaron para que el bus no suba
+-          a 5 V). El pin solo baja la línea; la resistencia es la que la sube. */
+-    gpio.Mode      = GPIO_MODE_AF_OD;
+-    gpio.Pull      = GPIO_NOPULL;
+-    gpio.Speed     = GPIO_SPEED_FREQ_HIGH;
+-
+-    gpio.Pin       = GPIO_PIN_10;
+-    gpio.Alternate = GPIO_AF4_I2C2;
+-    HAL_GPIO_Init(GPIOB, &gpio);
+-
+-    gpio.Pin       = GPIO_PIN_9;
+-    gpio.Alternate = GPIO_AF9_I2C2;
+-    HAL_GPIO_Init(GPIOB, &gpio);
+-
+-    /* 3. Periférico I2C2. Con ClockSpeed = 100 kHz la HAL deja F/S = 0 (Standard mode) y calcula
+-          (RM0383 §18.6.8 p. 502 y §18.6.9 p. 503), con PCLK1 = 50 MHz (periodo 20 ns):
+-            CCR   = PCLK1 / (2 x 100 kHz) = 250     -> SCL 5 us en bajo + 5 us en alto = 10 us
+-            TRISE = 1000 ns / 20 ns + 1   = 51      -> tiempo máximo de subida en Standard mode: 1000 ns */
+-    hi2c2.Instance             = I2C2;
+-    hi2c2.Init.ClockSpeed      = 100000U;                  /* el DS1307 no admite más de 100 kHz */
+-    hi2c2.Init.DutyCycle       = I2C_DUTYCYCLE_2;          /* solo importa en Fast mode; aquí se ignora */
+-    hi2c2.Init.OwnAddress1     = 0U;                       /* somos maestro */
+-    hi2c2.Init.AddressingMode  = I2C_ADDRESSINGMODE_7BIT;
+-    hi2c2.Init.DualAddressMode = I2C_DUALADDRESS_DISABLE;
+-    hi2c2.Init.GeneralCallMode = I2C_GENERALCALL_DISABLE;
+-    hi2c2.Init.NoStretchMode   = I2C_NOSTRETCH_DISABLE;
+-    if (HAL_I2C_Init(&hi2c2) != HAL_OK) {
+-        Error_Handler();
+-    }
+-
+-    /* 4. DMA para transmitir (lo usa el OLED): RAM -> registro DR de I2C2, byte por byte.
+-          DMA1 Stream 7 con canal 7 es la única petición de I2C2_TX (RM0383, Table 27).
+-          No choca con la UART: USART2 usa los streams 5 y 6 del mismo DMA1. */
+-    __HAL_RCC_DMA1_CLK_ENABLE();
+-    hdma_i2c2_tx.Instance                 = DMA1_Stream7;
+-    hdma_i2c2_tx.Init.Channel             = DMA_CHANNEL_7;
+-    hdma_i2c2_tx.Init.Direction           = DMA_MEMORY_TO_PERIPH;
+-    hdma_i2c2_tx.Init.PeriphInc           = DMA_PINC_DISABLE;      /* siempre el mismo registro DR */
+-    hdma_i2c2_tx.Init.MemInc              = DMA_MINC_ENABLE;       /* avanza por el buffer de la imagen */
+-    hdma_i2c2_tx.Init.PeriphDataAlignment = DMA_PDATAALIGN_BYTE;
+-    hdma_i2c2_tx.Init.MemDataAlignment    = DMA_MDATAALIGN_BYTE;
+-    hdma_i2c2_tx.Init.Mode                = DMA_NORMAL;            /* envía N bytes y se detiene */
+-    hdma_i2c2_tx.Init.Priority            = DMA_PRIORITY_LOW;
+-    hdma_i2c2_tx.Init.FIFOMode            = DMA_FIFOMODE_DISABLE;
+-    if (HAL_DMA_Init(&hdma_i2c2_tx) != HAL_OK) {
+-        Error_Handler();
+-    }
+-    __HAL_LINKDMA(&hi2c2, hdmatx, hdma_i2c2_tx);   /* la HAL encuentra el DMA por hi2c2.hdmatx */
+-}
+-
+-/* true mientras hay una transferencia por DMA en curso (un pedazo de la imagen del OLED). */
+-bool i2c2_is_busy(void)
+-{
+-    return HAL_I2C_GetState(&hi2c2) != HAL_I2C_STATE_READY;
+-}
+-
+-/* Espera (máx. timeout_ms) a que termine la transferencia por DMA en curso.
+-   Todas las funciones bloqueantes de este archivo la llaman antes de usar el bus.
+-   Si la transferencia no termina, o el bus quedó con BUSY pegado, lo desbloquea (i2c2_recover):
+-   esta transacción falla, pero la siguiente ya encuentra el bus sano. */
+-bool i2c2_wait_free(uint32_t timeout_ms)
+-{
+-    uint32_t start = HAL_GetTick();
+-
+-    while (i2c2_is_busy()) {
+-        if ((HAL_GetTick() - start) >= timeout_ms) {
+-            i2c2_recover();                         /* el DMA se quedó colgado */
+-            return false;
+-        }
+-    }
+-    start = HAL_GetTick();
+-    while (__HAL_I2C_GET_FLAG(&hi2c2, I2C_FLAG_BUSY) != RESET) {   /* el STOP tarda unos µs en verse */
+-        if ((HAL_GetTick() - start) >= 2U) {
+-            i2c2_recover();                         /* BUSY pegado: bus colgado */
+-            return false;
+-        }
+-    }
+-    return true;
+-}
+-
+-/* ¿Responde 'addr7' con ACK? (1 intento) */
+-bool i2c2_is_device_ready(uint8_t addr7)
+-{
+-    if (!i2c2_wait_free(I2C2_WAIT_FREE_MS)) {
+-        return false;
+-    }
+-    return HAL_I2C_IsDeviceReady(&hi2c2, (uint16_t)(addr7 << 1), 2U, I2C_TIMEOUT_MS) == HAL_OK;
+-}
+-
+-/* Escritura bloqueante: START, dirección, 'reg', datos..., STOP. El OLED la usa en su configuración
+-   inicial; ahí 'reg' es el byte de control (0x00 = comandos, 0x40 = datos de imagen). */
+-bool i2c2_mem_write(uint8_t addr7, uint8_t reg, const uint8_t *data, uint16_t len)
+-{
+-    if (!i2c2_wait_free(I2C2_WAIT_FREE_MS)) {
+-        return false;
+-    }
+-    return HAL_I2C_Mem_Write(&hi2c2, (uint16_t)(addr7 << 1), reg, I2C_MEMADD_SIZE_8BIT,
+-                             (uint8_t *)data, len, I2C_TIMEOUT_MS) == HAL_OK;
+-}
+-
+-/* Escritura por DMA, NO bloqueante: la HAL envía START, dirección y 'reg' (~0.3 ms) y deja que
+-   el DMA envíe los datos; retorna enseguida. Devuelve false si el bus está ocupado o nadie
+-   contestó. 'data' debe seguir existiendo hasta que i2c2_is_busy() vuelva a ser false. */
+-bool i2c2_mem_write_dma(uint8_t addr7, uint8_t reg, const uint8_t *data, uint16_t len)
+-{
+-    if (i2c2_is_busy()) {
+-        return false;
+-    }
+-    return HAL_I2C_Mem_Write_DMA(&hi2c2, (uint16_t)(addr7 << 1), reg, I2C_MEMADD_SIZE_8BIT,
+-                                 (uint8_t *)data, len) == HAL_OK;
+-}
+-
+-/* ---- Interrupciones de I2C2 y de su DMA (solo las usa la transmisión por DMA del OLED) ---- */
+-
+-/* DMA1 Stream 7: "terminé de entregar los bytes" (TC) o error del DMA */
+-void DMA1_Stream7_IRQHandler(void)
+-{
+-    HAL_DMA_IRQHandler(&hdma_i2c2_tx);
+-}
+-
+-/* Eventos de I2C2: después del DMA llega BTF y la HAL genera el STOP y deja el estado en READY */
+-void I2C2_EV_IRQHandler(void)
+-{
+-    HAL_I2C_EV_IRQHandler(&hi2c2);
+-}
+-
+-/* Errores de I2C2 (NACK, error de bus): la HAL aborta y deja el estado en READY */
+-void I2C2_ER_IRQHandler(void)
+-{
+-    HAL_I2C_ER_IRQHandler(&hi2c2);
+-}
+-
+-/* Igual que i2c1_ScanBus(), pero en I2C2. Deben aparecer 0x3C (OLED), 0x50 (EEPROM del Tiny RTC) y 0x68 (DS1307). */
+-uint8_t i2c2_ScanBus(uint8_t *found, uint8_t max_found)
+-{
+-    uint8_t count = 0U;
+-
+-    if (!i2c2_wait_free(I2C2_WAIT_FREE_MS)) {    /* deja terminar el pedazo del OLED en curso */
+-        return 0U;
+-    }
+-
+-    for (uint8_t addr = 0x08U; addr <= 0x77U; addr++) {
+-        if (HAL_I2C_IsDeviceReady(&hi2c2, (uint16_t)(addr << 1), 1U, I2C_TIMEOUT_MS) == HAL_OK) {
+-            if (count < max_found) {
+-                found[count] = addr;
+-            }
+-            count++;
+-        }
+-    }
+-    return count;
+-}
+-
+-/* ---- DS1307 -------------------------------------------------------------- */
+-
+-bool ds1307_is_present(void)
+-{
+-    if (!i2c2_wait_free(I2C2_WAIT_FREE_MS)) {
+-        return false;
+-    }
+-    return HAL_I2C_IsDeviceReady(&hi2c2, DS1307_ADDR_HAL, 3U, I2C_TIMEOUT_MS) == HAL_OK;
+-}
+-
+-/* Lee solo el registro de segundos y mira el bit CH. De fábrica (o si se perdió la batería) CH = 1. */
+-bool ds1307_is_running(void)
+-{
+-    uint8_t sec;
+-
+-    if (!ds1307_read_regs(DS1307_REG_SECONDS, &sec, 1U)) {
+-        return false;
+-    }
+-    return (sec & DS1307_CH_BIT) == 0U;
+-}
+-
+-/* Lee los 7 registros de hora y fecha en una sola ráfaga (el puntero interno avanza solo).
+-   Al recibir el START el DS1307 copia la hora a un buffer: así nunca se mezcla un minuto viejo
+-   con un segundo nuevo, aunque el reloj cambie en medio de la lectura. */
+-bool ds1307_read(ds1307_time_t *t)
+-{
+-    uint8_t raw[7];
+-
+-    if (!ds1307_read_regs(DS1307_REG_SECONDS, raw, sizeof raw)) {
+-        return false;
+-    }
+-    t->running     = (raw[0] & DS1307_CH_BIT) == 0U;
+-    t->seconds     = bcd_to_bin(raw[0] & 0x7FU);       /* quita el bit CH antes de convertir */
+-    t->minutes     = bcd_to_bin(raw[1] & 0x7FU);
+-    t->hours       = bcd_to_bin(raw[2] & 0x3FU);       /* bits 5:0 en modo 24 h */
+-    t->day_of_week = raw[3] & 0x07U;                   /* 1..7, un solo dígito: BCD = binario */
+-    t->date        = bcd_to_bin(raw[4] & 0x3FU);
+-    t->month       = bcd_to_bin(raw[5] & 0x1FU);
+-    t->year        = bcd_to_bin(raw[6]);
+-    return true;
+-}
+-
+-/* Escribe 0x00..0x02 en una ráfaga. CH = 0 arranca el oscilador; bit 6 de horas = 0 elige 24 h.
+-   Los rangos los valida el comando antes de llamar aquí. */
+-bool ds1307_set_time(uint8_t hours, uint8_t minutes, uint8_t seconds)
+-{
+-    uint8_t raw[3];
+-
+-    raw[0] = bin_to_bcd(seconds) & (uint8_t)~DS1307_CH_BIT;   /* CH = 0: el reloj corre */
+-    raw[1] = bin_to_bcd(minutes);
+-    raw[2] = bin_to_bcd(hours) & (uint8_t)~DS1307_12H_BIT;    /* modo 24 h */
+-    return ds1307_write_regs(DS1307_REG_SECONDS, raw, sizeof raw);
+-}
+-
+-/* Escribe 0x03..0x06 en una ráfaga: día de la semana, día del mes, mes y año. */
+-bool ds1307_set_date(uint8_t date, uint8_t month, uint8_t year, uint8_t day_of_week)
+-{
+-    uint8_t raw[4];
+-
+-    raw[0] = day_of_week;          /* 1..7: un dígito, BCD y binario coinciden */
+-    raw[1] = bin_to_bcd(date);
+-    raw[2] = bin_to_bcd(month);
+-    raw[3] = bin_to_bcd(year);
+-    return ds1307_write_regs(DS1307_REG_DAY, raw, sizeof raw);
+-}
+-
+-/* ---- Funciones auxiliares ------------------------------------------------ */
+-
+-/* 0x45 -> 45: decenas en el nibble alto, unidades en el bajo */
+-static uint8_t bcd_to_bin(uint8_t bcd)
+-{
+-    return (uint8_t)(((bcd >> 4) * 10U) + (bcd & 0x0FU));
+-}
+-
+-/* 45 -> 0x45 */
+-static uint8_t bin_to_bcd(uint8_t bin)
+-{
+-    return (uint8_t)(((bin / 10U) << 4) | (bin % 10U));
+-}
+-
+-/* Lectura de 'len' registros desde 'reg': START, 0xD0, reg, START repetido, 0xD1, datos..., NACK, STOP. */
+-static bool ds1307_read_regs(uint8_t reg, uint8_t *data, uint16_t len)
+-{
+-    if (!i2c2_wait_free(I2C2_WAIT_FREE_MS)) {    /* el OLED podría estar enviando un pedazo */
+-        return false;
+-    }
+-    return HAL_I2C_Mem_Read(&hi2c2, DS1307_ADDR_HAL, reg, I2C_MEMADD_SIZE_8BIT,
+-                            data, len, I2C_TIMEOUT_MS) == HAL_OK;
+-}
+-
+-/* Escritura de 'len' registros desde 'reg': START, 0xD0, reg, datos..., STOP. */
+-static bool ds1307_write_regs(uint8_t reg, uint8_t *data, uint16_t len)
+-{
+-    if (!i2c2_wait_free(I2C2_WAIT_FREE_MS)) {
+-        return false;
+-    }
+-    return HAL_I2C_Mem_Write(&hi2c2, DS1307_ADDR_HAL, reg, I2C_MEMADD_SIZE_8BIT,
+-                             data, len, I2C_TIMEOUT_MS) == HAL_OK;
+-}
+diff -ruN a/Core/common/ds1307.h b/Core/common/ds1307.h
+--- a/Core/common/ds1307.h	2026-12-13 20:29:24.227914699 +0000
++++ b/Core/common/ds1307.h	1970-01-01 00:00:00.000000000 +0000
+@@ -1,61 +0,0 @@
+-/* Core/common/ds1307.h — Bus I2C2 (DS1307 + OLED) y reloj de tiempo real DS1307 (módulo Tiny RTC)
+- *
+- * Conexión:
+- *   Tiny RTC VCC -> +5V (el DS1307 necesita 4.5..5.5 V)   Tiny RTC GND -> GND
+- *   Tiny RTC SCL -> PB10 (D6)    Tiny RTC SDA -> PB9 (D14)
+- *   OLED SCL y SDA a los mismos PB10 y PB9 (el bus es compartido).
+- *   Pull-ups: 4.7 kΩ de PB10 a 3V3 y 4.7 kΩ de PB9 a 3V3, en la breadboard. Las del Tiny RTC
+- *   se quitaron: así el bus queda a 3.3 V aunque el módulo se alimente con 5 V.
+- *   Batería puesta: sin ella el DS1307 puede no responder por I2C.
+- *
+- * El bus I2C2 va a 100 kHz (máximo del DS1307) y lo comparte el OLED (0x3C).
+- * En el mismo módulo hay una EEPROM AT24C32 en 0x50: también aparece en i2c_scan 2.
+- */
+-#ifndef DS1307_H
+-#define DS1307_H
+-
+-#include <stdbool.h>
+-#include <stdint.h>
+-
+-#define DS1307_ADDR_7BIT      0x68U   /* fija, no se puede cambiar (igual a la del MPU, por eso va en otro bus) */
+-
+-/* Registros (datasheet DS1307, "Timekeeper Registers"). Todos en BCD. */
+-#define DS1307_REG_SECONDS    0x00U   /* bit 7 = CH (Clock Halt), bits 6:0 = segundos 00..59 */
+-#define DS1307_REG_MINUTES    0x01U   /* 00..59 */
+-#define DS1307_REG_HOURS      0x02U   /* bit 6 = 12/24 h (usamos 0 = 24 h), bits 5:0 = horas 00..23 */
+-#define DS1307_REG_DAY        0x03U   /* día de la semana 1..7 (1 = lunes, lo decidimos nosotros) */
+-#define DS1307_REG_DATE       0x04U   /* día del mes 01..31 */
+-#define DS1307_REG_MONTH      0x05U   /* 01..12 */
+-#define DS1307_REG_YEAR       0x06U   /* 00..99 (año 2000 + valor) */
+-
+-/* Fecha y hora en binario normal (no BCD): la conversión se hace dentro de ds1307.c */
+-typedef struct {
+-    uint8_t seconds;      /* 0..59 */
+-    uint8_t minutes;      /* 0..59 */
+-    uint8_t hours;        /* 0..23 */
+-    uint8_t day_of_week;  /* 1..7 (1 = lunes) */
+-    uint8_t date;         /* 1..31 */
+-    uint8_t month;        /* 1..12 */
+-    uint8_t year;         /* 0..99 */
+-    bool    running;      /* true si CH = 0 (el oscilador de 32.768 kHz está contando) */
+-} ds1307_time_t;
+-
+-/* ---- Bus I2C2 ---- */
+-void    i2c2_Init(void);                                   /* relojes, PB10/PB9, I2C2 a 100 kHz y DMA1 Stream 7 */
+-uint8_t i2c2_ScanBus(uint8_t *found, uint8_t max_found);   /* devuelve cuántas direcciones respondieron ACK */
+-bool    i2c2_is_busy(void);                                /* true mientras el DMA está enviando */
+-bool    i2c2_wait_free(uint32_t timeout_ms);               /* espera a que termine el envío por DMA en curso */
+-bool    i2c2_is_device_ready(uint8_t addr7);
+-void    i2c2_recover(void);                                /* bus clear + reset de I2C2 y su DMA */
+-uint32_t i2c2_recovery_count(void);               /* ¿responde con ACK? */
+-bool    i2c2_mem_write(uint8_t addr7, uint8_t reg, const uint8_t *data, uint16_t len);      /* bloqueante */
+-bool    i2c2_mem_write_dma(uint8_t addr7, uint8_t reg, const uint8_t *data, uint16_t len);  /* no bloqueante */
+-
+-/* ---- DS1307 ---- */
+-bool ds1307_is_present(void);                              /* true si responde con ACK en 0x68 */
+-bool ds1307_is_running(void);                              /* true si responde y CH = 0 */
+-bool ds1307_read(ds1307_time_t *t);                        /* lee 0x00..0x06 en una sola ráfaga */
+-bool ds1307_set_time(uint8_t hours, uint8_t minutes, uint8_t seconds);   /* escribe y arranca (CH = 0), 24 h */
+-bool ds1307_set_date(uint8_t date, uint8_t month, uint8_t year, uint8_t day_of_week);
+-
+-#endif /* DS1307_H */
+diff -ruN a/Core/common/i2c2.c b/Core/common/i2c2.c
+--- a/Core/common/i2c2.c	1970-01-01 00:00:00.000000000 +0000
++++ b/Core/common/i2c2.c	2026-12-13 20:29:24.234821196 +0000
+@@ -0,0 +1,231 @@
++/* Core/common/i2c2.c — Bus I2C2 en PB10 (SCL) y PB9 (SDA) a 100 kHz, con DMA para el OLED
++ *
++ * Este código estaba antes dentro de ds1307.c (el RTC y el OLED compartían el bus). Para el Breakout
++ * el RTC se quitó y el bus quedó solo para el OLED, así que pasó a su propio módulo sin cambios
++ * de lógica: mismas funciones, mismas interrupciones, mismas prioridades.
++ *
++ * El OLED envía su imagen por DMA (DMA1 Stream 7, canal 7 = I2C2_TX), por pedazos de 128 bytes.
++ * Regla para usar el bus: antes de cualquier transacción bloqueante se espera a que termine el
++ * pedazo del OLED que esté en curso (i2c2_wait_free). Como el OLED solo arranca pedazos nuevos
++ * desde app_loop(), nunca hay dos transacciones a la vez.
++ */
++#include "stm32f4xx_hal.h"
++#include "system.h"
++#include "i2c2.h"
++#include "i2c_recover.h"
++
++#define I2C_TIMEOUT_MS     10U    /* espera máxima por transacción */
++#define I2C2_WAIT_FREE_MS  20U    /* un pedazo del OLED (130 bytes a 100 kHz) dura ~12 ms */
++
++static I2C_HandleTypeDef hi2c2;          /* manejador de I2C2 (lo usa el OLED) */
++static DMA_HandleTypeDef hdma_i2c2_tx;   /* DMA1 Stream 7, canal 7: I2C2_TX (RM0383, Table 27) */
++static uint32_t i2c2_recoveries = 0U;    /* veces que se desbloqueó y reinició I2C2 */
++
++static void    i2c2_bus_setup(void);
++
++
++/* Configura relojes, pines, el periférico I2C2 en Standard mode (100 kHz) y su DMA de transmisión. */
++void i2c2_Init(void)
++{
++    /* 1. Relojes: puerto B (pines) e I2C2 (vive en APB1 = 50 MHz) */
++    __HAL_RCC_GPIOB_CLK_ENABLE();
++    __HAL_RCC_I2C2_CLK_ENABLE();
++
++    /* 2 a 4. Bus clear, pines, periférico y DMA (ver i2c2_bus_setup) */
++    i2c2_bus_setup();
++
++    /* 5. Interrupciones. Con DMA la HAL igual necesita las de I2C2: al terminar el DMA espera
++          el evento BTF (último byte enviado) para generar el STOP. Prioridad 3: la más baja,
++          el OLED puede esperar; el MPU (1) y la UART (2) no. */
++    HAL_NVIC_SetPriority(DMA1_Stream7_IRQn, 3, 0);
++    HAL_NVIC_EnableIRQ(DMA1_Stream7_IRQn);
++    HAL_NVIC_SetPriority(I2C2_EV_IRQn, 3, 0);
++    HAL_NVIC_EnableIRQ(I2C2_EV_IRQn);
++    HAL_NVIC_SetPriority(I2C2_ER_IRQn, 3, 0);
++    HAL_NVIC_EnableIRQ(I2C2_ER_IRQn);
++}
++
++/* Desbloquea y reinicia I2C2 y su DMA. La llaman i2c2_wait_free() y el OLED cuando una
++   transferencia no termina o el bit BUSY quedó pegado (cable flojo, reset a mitad de un byte). */
++void i2c2_recover(void)
++{
++    HAL_NVIC_DisableIRQ(I2C2_EV_IRQn);
++    HAL_NVIC_DisableIRQ(I2C2_ER_IRQn);
++    HAL_NVIC_DisableIRQ(DMA1_Stream7_IRQn);
++    i2c2_bus_setup();                          /* HAL_DMA_Init también detiene un DMA a medias */
++    i2c2_recoveries++;
++    HAL_NVIC_EnableIRQ(DMA1_Stream7_IRQn);
++    HAL_NVIC_EnableIRQ(I2C2_EV_IRQn);
++    HAL_NVIC_EnableIRQ(I2C2_ER_IRQn);
++}
++
++uint32_t i2c2_recovery_count(void)
++{
++    return i2c2_recoveries;
++}
++
++/* Pines, periférico y DMA de I2C2 desde cero. Primero el "bus clear" (i2c_recover.h) y el reset
++   de I2C2 por RCC: si un esclavo quedó con SDA en 0 o el bit BUSY quedó pegado, esto lo libera. */
++static void i2c2_bus_setup(void)
++{
++    GPIO_InitTypeDef gpio = {0};
++
++    (void)i2c_bus_clear(GPIOB, GPIO_PIN_10, GPIO_PIN_9);
++    __HAL_RCC_I2C2_FORCE_RESET();
++    __HAL_RCC_I2C2_RELEASE_RESET();
++    hi2c2.State = HAL_I2C_STATE_RESET;          /* la HAL vuelve a configurarlo todo */
++
++    /* 2. Pines (datasheet, Table 9): PB10 = I2C2_SCL con AF4, PB9 = I2C2_SDA con AF9.
++          Ojo: cada pin lleva un AF distinto, por eso se configuran por separado.
++          Open-drain y sin pull interno: las pull-ups son dos resistencias de 4.7 kΩ en la breadboard,
++          de PB10 a 3V3 y de PB9 a 3V3 (el OLED trae además las suyas de ~10 kΩ; en paralelo dan ~3.5 kΩ).
++          El pin solo baja la línea; la resistencia es la que la sube. */
++    gpio.Mode      = GPIO_MODE_AF_OD;
++    gpio.Pull      = GPIO_NOPULL;
++    gpio.Speed     = GPIO_SPEED_FREQ_HIGH;
++
++    gpio.Pin       = GPIO_PIN_10;
++    gpio.Alternate = GPIO_AF4_I2C2;
++    HAL_GPIO_Init(GPIOB, &gpio);
++
++    gpio.Pin       = GPIO_PIN_9;
++    gpio.Alternate = GPIO_AF9_I2C2;
++    HAL_GPIO_Init(GPIOB, &gpio);
++
++    /* 3. Periférico I2C2. Con ClockSpeed = 100 kHz la HAL deja F/S = 0 (Standard mode) y calcula
++          (RM0383 §18.6.8 p. 502 y §18.6.9 p. 503), con PCLK1 = 50 MHz (periodo 20 ns):
++            CCR   = PCLK1 / (2 x 100 kHz) = 250     -> SCL 5 us en bajo + 5 us en alto = 10 us
++            TRISE = 1000 ns / 20 ns + 1   = 51      -> tiempo máximo de subida en Standard mode: 1000 ns */
++    hi2c2.Instance             = I2C2;
++    hi2c2.Init.ClockSpeed      = 100000U;                  /* 100 kHz, como en el examen (el SSD1306 admite hasta 400 kHz) */
++    hi2c2.Init.DutyCycle       = I2C_DUTYCYCLE_2;          /* solo importa en Fast mode; aquí se ignora */
++    hi2c2.Init.OwnAddress1     = 0U;                       /* somos maestro */
++    hi2c2.Init.AddressingMode  = I2C_ADDRESSINGMODE_7BIT;
++    hi2c2.Init.DualAddressMode = I2C_DUALADDRESS_DISABLE;
++    hi2c2.Init.GeneralCallMode = I2C_GENERALCALL_DISABLE;
++    hi2c2.Init.NoStretchMode   = I2C_NOSTRETCH_DISABLE;
++    if (HAL_I2C_Init(&hi2c2) != HAL_OK) {
++        Error_Handler();
++    }
++
++    /* 4. DMA para transmitir (lo usa el OLED): RAM -> registro DR de I2C2, byte por byte.
++          DMA1 Stream 7 con canal 7 es la única petición de I2C2_TX (RM0383, Table 27).
++          No choca con la UART: USART2 usa los streams 5 y 6 del mismo DMA1. */
++    __HAL_RCC_DMA1_CLK_ENABLE();
++    hdma_i2c2_tx.Instance                 = DMA1_Stream7;
++    hdma_i2c2_tx.Init.Channel             = DMA_CHANNEL_7;
++    hdma_i2c2_tx.Init.Direction           = DMA_MEMORY_TO_PERIPH;
++    hdma_i2c2_tx.Init.PeriphInc           = DMA_PINC_DISABLE;      /* siempre el mismo registro DR */
++    hdma_i2c2_tx.Init.MemInc              = DMA_MINC_ENABLE;       /* avanza por el buffer de la imagen */
++    hdma_i2c2_tx.Init.PeriphDataAlignment = DMA_PDATAALIGN_BYTE;
++    hdma_i2c2_tx.Init.MemDataAlignment    = DMA_MDATAALIGN_BYTE;
++    hdma_i2c2_tx.Init.Mode                = DMA_NORMAL;            /* envía N bytes y se detiene */
++    hdma_i2c2_tx.Init.Priority            = DMA_PRIORITY_LOW;
++    hdma_i2c2_tx.Init.FIFOMode            = DMA_FIFOMODE_DISABLE;
++    if (HAL_DMA_Init(&hdma_i2c2_tx) != HAL_OK) {
++        Error_Handler();
++    }
++    __HAL_LINKDMA(&hi2c2, hdmatx, hdma_i2c2_tx);   /* la HAL encuentra el DMA por hi2c2.hdmatx */
++}
++
++/* true mientras hay una transferencia por DMA en curso (un pedazo de la imagen del OLED). */
++bool i2c2_is_busy(void)
++{
++    return HAL_I2C_GetState(&hi2c2) != HAL_I2C_STATE_READY;
++}
++
++/* Espera (máx. timeout_ms) a que termine la transferencia por DMA en curso.
++   Todas las funciones bloqueantes de este archivo la llaman antes de usar el bus.
++   Si la transferencia no termina, o el bus quedó con BUSY pegado, lo desbloquea (i2c2_recover):
++   esta transacción falla, pero la siguiente ya encuentra el bus sano. */
++bool i2c2_wait_free(uint32_t timeout_ms)
++{
++    uint32_t start = HAL_GetTick();
++
++    while (i2c2_is_busy()) {
++        if ((HAL_GetTick() - start) >= timeout_ms) {
++            i2c2_recover();                         /* el DMA se quedó colgado */
++            return false;
++        }
++    }
++    start = HAL_GetTick();
++    while (__HAL_I2C_GET_FLAG(&hi2c2, I2C_FLAG_BUSY) != RESET) {   /* el STOP tarda unos µs en verse */
++        if ((HAL_GetTick() - start) >= 2U) {
++            i2c2_recover();                         /* BUSY pegado: bus colgado */
++            return false;
++        }
++    }
++    return true;
++}
++
++/* ¿Responde 'addr7' con ACK? (1 intento) */
++bool i2c2_is_device_ready(uint8_t addr7)
++{
++    if (!i2c2_wait_free(I2C2_WAIT_FREE_MS)) {
++        return false;
++    }
++    return HAL_I2C_IsDeviceReady(&hi2c2, (uint16_t)(addr7 << 1), 2U, I2C_TIMEOUT_MS) == HAL_OK;
++}
++
++/* Escritura bloqueante: START, dirección, 'reg', datos..., STOP. El OLED la usa en su configuración
++   inicial; ahí 'reg' es el byte de control (0x00 = comandos, 0x40 = datos de imagen). */
++bool i2c2_mem_write(uint8_t addr7, uint8_t reg, const uint8_t *data, uint16_t len)
++{
++    if (!i2c2_wait_free(I2C2_WAIT_FREE_MS)) {
++        return false;
++    }
++    return HAL_I2C_Mem_Write(&hi2c2, (uint16_t)(addr7 << 1), reg, I2C_MEMADD_SIZE_8BIT,
++                             (uint8_t *)data, len, I2C_TIMEOUT_MS) == HAL_OK;
++}
++
++/* Escritura por DMA, NO bloqueante: la HAL envía START, dirección y 'reg' (~0.3 ms) y deja que
++   el DMA envíe los datos; retorna enseguida. Devuelve false si el bus está ocupado o nadie
++   contestó. 'data' debe seguir existiendo hasta que i2c2_is_busy() vuelva a ser false. */
++bool i2c2_mem_write_dma(uint8_t addr7, uint8_t reg, const uint8_t *data, uint16_t len)
++{
++    if (i2c2_is_busy()) {
++        return false;
++    }
++    return HAL_I2C_Mem_Write_DMA(&hi2c2, (uint16_t)(addr7 << 1), reg, I2C_MEMADD_SIZE_8BIT,
++                                 (uint8_t *)data, len) == HAL_OK;
++}
++
++/* ---- Interrupciones de I2C2 y de su DMA (solo las usa la transmisión por DMA del OLED) ---- */
++
++/* DMA1 Stream 7: "terminé de entregar los bytes" (TC) o error del DMA */
++void DMA1_Stream7_IRQHandler(void)
++{
++    HAL_DMA_IRQHandler(&hdma_i2c2_tx);
++}
++
++/* Eventos de I2C2: después del DMA llega BTF y la HAL genera el STOP y deja el estado en READY */
++void I2C2_EV_IRQHandler(void)
++{
++    HAL_I2C_EV_IRQHandler(&hi2c2);
++}
++
++/* Errores de I2C2 (NACK, error de bus): la HAL aborta y deja el estado en READY */
++void I2C2_ER_IRQHandler(void)
++{
++    HAL_I2C_ER_IRQHandler(&hi2c2);
++}
++
++/* Igual que i2c1_ScanBus(), pero en I2C2. Debe aparecer 0x3C (OLED). */
++uint8_t i2c2_ScanBus(uint8_t *found, uint8_t max_found)
++{
++    uint8_t count = 0U;
++
++    if (!i2c2_wait_free(I2C2_WAIT_FREE_MS)) {    /* deja terminar el pedazo del OLED en curso */
++        return 0U;
++    }
++
++    for (uint8_t addr = 0x08U; addr <= 0x77U; addr++) {
++        if (HAL_I2C_IsDeviceReady(&hi2c2, (uint16_t)(addr << 1), 1U, I2C_TIMEOUT_MS) == HAL_OK) {
++            if (count < max_found) {
++                found[count] = addr;
++            }
++            count++;
++        }
++    }
++    return count;
++}
+diff -ruN a/Core/common/i2c2.h b/Core/common/i2c2.h
+--- a/Core/common/i2c2.h	1970-01-01 00:00:00.000000000 +0000
++++ b/Core/common/i2c2.h	2026-12-13 20:29:24.234834851 +0000
+@@ -0,0 +1,26 @@
++/* Core/common/i2c2.h — Bus I2C2 para el OLED SSD1306 (0x3C)
++ *
++ * Conexión:
++ *   OLED SCL -> PB10 (D6, AF4)     OLED SDA -> PB9 (D14, AF9)
++ *   OLED VCC -> 3V3                OLED GND -> GND
++ *   Pull-ups: 4.7 kΩ de PB10 a 3V3 y 4.7 kΩ de PB9 a 3V3, en la breadboard.
++ *
++ * El bus va a 100 kHz. La imagen del OLED sale por DMA1 Stream 7 (canal 7 = I2C2_TX, RM0383 Table 27).
++ */
++#ifndef I2C2_H
++#define I2C2_H
++
++#include <stdbool.h>
++#include <stdint.h>
++
++void     i2c2_Init(void);                                   /* relojes, PB10/PB9, I2C2 a 100 kHz y DMA1 Stream 7 */
++uint8_t  i2c2_ScanBus(uint8_t *found, uint8_t max_found);   /* devuelve cuántas direcciones respondieron ACK */
++bool     i2c2_is_busy(void);                                /* true mientras el DMA está enviando */
++bool     i2c2_wait_free(uint32_t timeout_ms);               /* espera a que termine el envío por DMA en curso */
++bool     i2c2_is_device_ready(uint8_t addr7);               /* ¿responde con ACK? */
++void     i2c2_recover(void);                                /* bus clear + reset de I2C2 y su DMA */
++uint32_t i2c2_recovery_count(void);                         /* veces que se desbloqueó el bus desde el arranque */
++bool     i2c2_mem_write(uint8_t addr7, uint8_t reg, const uint8_t *data, uint16_t len);      /* bloqueante */
++bool     i2c2_mem_write_dma(uint8_t addr7, uint8_t reg, const uint8_t *data, uint16_t len);  /* no bloqueante */
++
++#endif /* I2C2_H */
+diff -ruN a/Core/common/mco.c b/Core/common/mco.c
+--- a/Core/common/mco.c	2026-12-13 20:29:24.227957656 +0000
++++ b/Core/common/mco.c	1970-01-01 00:00:00.000000000 +0000
+@@ -1,119 +0,0 @@
+-/* Core/common/mco.c — MCO1 en PA8 (función alterna AF0)
+- *
+- * Camino de la señal dentro del RCC (Reference Manual RM0383, sección 6.2.10 y registro RCC_CFGR):
+- *
+- *   HSI ----\
+- *   LSE -----+--> [ MUX: bits MCO1[1:0] ] --> [ prescaler: bits MCO1PRE[2:0] = /1../5 ] --> PA8
+- *   PLL ----/
+- *   (la cuarta entrada del MUX es el HSE; no se usa porque la Nucleo no trae ese cristal)
+- *
+- * La HAL hace las dos cosas con una sola función: HAL_RCC_MCOConfig(RCC_MCO1, fuente, divisor).
+- * Esa función también configura PA8 (modo alterno AF0, velocidad muy alta), así que no hay que
+- * llamar a HAL_GPIO_Init() a mano.
+- *
+- * Importante: para que una señal salga por MCO1 su oscilador tiene que estar ENCENDIDO.
+- * HSI y PLL ya están encendidos (SystemClock_Config). El LSE se enciende aquí en mco_init().
+- */
+-#include <string.h>
+-#include "stm32f4xx_hal.h"
+-#include "mco.h"
+-
+-#define MCO_HSI_HZ   16000000U   /* HSI: oscilador RC interno */
+-#define MCO_LSE_HZ      32768U   /* LSE: cristal X2 de la Nucleo */
+-
+-/* Tabla: posición = mco_src_t. Así se pasa de "nuestro" número a la constante de la HAL sin un switch */
+-static const uint32_t hal_source[MCO_SRC_COUNT] = {
+-    RCC_MCO1SOURCE_HSI, RCC_MCO1SOURCE_LSE, RCC_MCO1SOURCE_PLLCLK
+-};
+-static const char *const source_name[MCO_SRC_COUNT] = { "hsi", "lse", "pll" };
+-
+-/* Tabla: posición = divisor (1..5). La posición 0 no se usa */
+-static const uint32_t hal_div[MCO_DIV_MAX + 1U] = {
+-    0U, RCC_MCODIV_1, RCC_MCODIV_2, RCC_MCODIV_3, RCC_MCODIV_4, RCC_MCODIV_5
+-};
+-
+-static mco_src_t current_src = MCO_SRC_PLL;  /* fuente actual */
+-static uint32_t  current_div = 5U;           /* prescaler actual */
+-static bool      lse_ready = false;          /* true si el LSE arrancó en mco_init() */
+-
+-static void mco_apply(void);
+-
+-/* Enciende el LSE y deja MCO1 activo con PLL / 5 = 20 MHz. */
+-void mco_init(void)
+-{
+-    RCC_OscInitTypeDef osc = {0};
+-
+-    /* 1. LSE (32.768 kHz). Vive en el "dominio de backup" (el mismo del RTC), que está protegido
+-          contra escritura: hay que habilitar el reloj de PWR y poner el bit DBP para poder encenderlo.
+-          (HAL_RCC_OscConfig también lo hace, pero así queda explícito.) */
+-    __HAL_RCC_PWR_CLK_ENABLE();
+-    HAL_PWR_EnableBkUpAccess();
+-    osc.OscillatorType = RCC_OSCILLATORTYPE_LSE;
+-    osc.LSEState       = RCC_LSE_ON;               /* cristal externo X2 */
+-    osc.PLL.PLLState   = RCC_PLL_NONE;             /* NO tocar el PLL: ya está generando SYSCLK */
+-    lse_ready = (HAL_RCC_OscConfig(&osc) == HAL_OK); /* espera a que el cristal oscile (puede tardar ~1-2 s) */
+-
+-    /* 2. Selecciona fuente y prescaler por defecto y configura PA8 */
+-    current_src = MCO_SRC_PLL;
+-    current_div = 5U;
+-    mco_apply();
+-}
+-
+-bool mco_set_source(mco_src_t src)
+-{
+-    if ((src >= MCO_SRC_COUNT) ||
+-        ((src == MCO_SRC_LSE) && !lse_ready)) {
+-        return false;   /* fuente inválida o su oscilador no está corriendo */
+-    }
+-    current_src = src;
+-    mco_apply();
+-    return true;
+-}
+-
+-bool mco_set_div(uint32_t div)
+-{
+-    if ((div < MCO_DIV_MIN) || (div > MCO_DIV_MAX)) {
+-        return false;
+-    }
+-    current_div = div;
+-    mco_apply();
+-    return true;
+-}
+-
+-mco_src_t mco_get_source(void) { return current_src; }
+-uint32_t  mco_get_div(void)    { return current_div; }
+-
+-uint32_t mco_get_freq_hz(void)
+-{
+-    uint32_t src_hz;
+-
+-    switch (current_src) {
+-    case MCO_SRC_HSI: src_hz = MCO_HSI_HZ; break;
+-    case MCO_SRC_LSE: src_hz = MCO_LSE_HZ; break;
+-    case MCO_SRC_PLL:
+-    default:          src_hz = HAL_RCC_GetSysClockFreq(); break; /* SYSCLK viene del PLL: 100 MHz */
+-    }
+-    return src_hz / current_div;
+-}
+-
+-const char *mco_source_name(mco_src_t src)
+-{
+-    return (src < MCO_SRC_COUNT) ? source_name[src] : "?";
+-}
+-
+-bool mco_parse_source(const char *text, mco_src_t *src)
+-{
+-    for (uint32_t i = 0U; i < (uint32_t)MCO_SRC_COUNT; i++) {
+-        if (strcmp(text, source_name[i]) == 0) {   /* 0 = las dos palabras son iguales */
+-            *src = (mco_src_t)i;
+-            return true;
+-        }
+-    }
+-    return false;
+-}
+-
+-/* Escribe fuente + prescaler en RCC_CFGR (bits MCO1 y MCO1PRE) y configura PA8 como AF0. */
+-static void mco_apply(void)
+-{
+-    HAL_RCC_MCOConfig(RCC_MCO1, hal_source[current_src], hal_div[current_div]);
+-}
+diff -ruN a/Core/common/mco.h b/Core/common/mco.h
+--- a/Core/common/mco.h	2026-12-13 20:29:24.227982839 +0000
++++ b/Core/common/mco.h	1970-01-01 00:00:00.000000000 +0000
+@@ -1,29 +0,0 @@
+-/* Core/common/mco.h — Salida de reloj MCO1 (PA8): permite ver en el osciloscopio una señal interna del MCU */
+-#ifndef MCO_H
+-#define MCO_H
+-
+-#include <stdbool.h>
+-#include <stdint.h>
+-
+-/* Señales que se pueden sacar por MCO1 (ver RCC_CFGR, bits MCO1[1:0]) */
+-typedef enum {
+-    MCO_SRC_HSI = 0,    /* oscilador interno de 16 MHz            (MCO1 = 00) */
+-    MCO_SRC_LSE,        /* cristal externo de 32.768 kHz (X2)      (MCO1 = 01) */
+-    MCO_SRC_PLL,        /* salida principal del PLL = SYSCLK = 100 MHz (MCO1 = 11)
+-                           (MCO1 = 10 sería HSE: no se usa, la Nucleo no trae ese cristal) */
+-    MCO_SRC_COUNT       /* cantidad de fuentes (no es una fuente) */
+-} mco_src_t;
+-
+-#define MCO_DIV_MIN     1U  /* prescaler mínimo de MCO1 (MCO1PRE = 0xx: sin división) */
+-#define MCO_DIV_MAX     5U  /* prescaler máximo de MCO1 (MCO1PRE = 111: divide por 5) */
+-
+-void        mco_init(void);                      /* Configura PA8 como MCO1 y lo deja activo (PLL / 5 = 20 MHz) */
+-bool        mco_set_source(mco_src_t src);       /* Cambia la señal de MCO1; false si ese oscilador no arrancó */
+-bool        mco_set_div(uint32_t div);           /* Cambia el prescaler de MCO1 (1..5); false si está fuera de rango */
+-mco_src_t   mco_get_source(void);                /* Fuente actual */
+-uint32_t    mco_get_div(void);                   /* Prescaler actual */
+-uint32_t    mco_get_freq_hz(void);               /* Frecuencia esperada en PA8 = frecuencia de la fuente / prescaler */
+-const char *mco_source_name(mco_src_t src);      /* "hsi", "lse" o "pll" */
+-bool        mco_parse_source(const char *text, mco_src_t *src); /* Convierte "hsi"/"lse"/"pll" en mco_src_t */
+-
+-#endif
+diff -ruN a/Core/common/mpu6050.c b/Core/common/mpu6050.c
+--- a/Core/common/mpu6050.c	2026-12-13 20:29:24.227993500 +0000
++++ b/Core/common/mpu6050.c	2026-12-13 20:29:24.234753379 +0000
+@@ -5,8 +5,6 @@
+  * Etapa 2 (punto 6A): el MPU marca el ritmo. Cada 1 ms sube su pin INT (PB0); la EXTI0 interrumpe
+  *          a la CPU, que arranca una lectura I2C por interrupción de los 6 bytes de aceleración.
+  *          Cuando la lectura termina (HAL_I2C_MemRxCpltCallback) la muestra se guarda.
+- * Etapa 3 (punto 6B): si hay una captura activa, cada muestra también se guarda en los arreglos
+- *          capture_x/y/z de 512 posiciones hasta llenarlos.
+  *
+  * Diferencia con la guía del profesor: él llama a Error_Handler() si el sensor no responde.
+  * Aquí las funciones del sensor devuelven false, para que el comando muestre un error por
+@@ -49,15 +47,6 @@
+ static uint32_t          rate_window_start = 0U;  /* inicio de la ventana de 1 s (solo lo usa la ISR) */
+ static uint32_t          rate_window_count = 0U;  /* muestras dentro de la ventana actual */
+ 
+-/* ---- Captura (punto 6B) ----
+-   Un arreglo por eje, int16_t: es el formato exacto del sensor (16 bits con signo).
+-   3 ejes x 512 x 2 bytes = 3 KB de RAM. Se guarda crudo; la conversión a g se hace al imprimir. */
+-static int16_t           capture_x[MPU6050_CAPTURE_LEN];
+-static int16_t           capture_y[MPU6050_CAPTURE_LEN];
+-static int16_t           capture_z[MPU6050_CAPTURE_LEN];
+-static volatile uint16_t capture_index = 0U;   /* siguiente posición a llenar = cuántas hay llenas */
+-static volatile bool     capture_on = false;   /* true mientras se llenan los arreglos */
+-
+ #define RECOVER_PERIOD_MS   500U         /* si el muestreo se cae, se intenta recuperar cada 500 ms */
+ 
+ static volatile bool     bus_fault = false;    /* la ISR encontró I2C1 ocupado: el bus quedó colgado */
+@@ -375,46 +364,6 @@
+     stats->recoveries = count_recoveries;
+ }
+ 
+-/* ---- Captura (punto 6B) ---------------------------------------------------- */
+-
+-/* Pone el índice en 0 y activa el guardado: la ISR llenará las 512 posiciones (512 ms)
+-   y apagará capture_on sola al llegar al final. Falla si las muestras no están llegando. */
+-bool mpu6050_capture_start(void)
+-{
+-    mpu6050_accel_t dummy;
+-
+-    if (!mpu6050_get_latest(&dummy)) {
+-        return false;
+-    }
+-    __disable_irq();
+-    capture_index = 0U;
+-    capture_on = true;
+-    __enable_irq();
+-    return true;
+-}
+-
+-bool mpu6050_capture_busy(void)
+-{
+-    return capture_on;
+-}
+-
+-uint16_t mpu6050_capture_count(void)
+-{
+-    return capture_index;
+-}
+-
+-/* Lee una posición ya capturada. Solo tiene sentido con la captura terminada. */
+-bool mpu6050_capture_get(uint16_t index, mpu6050_accel_t *accel)
+-{
+-    if (capture_on || (index >= capture_index)) {
+-        return false;
+-    }
+-    accel->x = capture_x[index];
+-    accel->y = capture_y[index];
+-    accel->z = capture_z[index];
+-    return true;
+-}
+-
+ /* ---- Pausa y arranque del muestreo ----------------------------------------- */
+ 
+ /* Configura PB0 como entrada con interrupción en flanco de subida (el pulso INT es activo en alto).
+@@ -544,8 +493,8 @@
+     }
+ }
+ 
+-/* Corre dentro de la interrupción: arma la muestra, la publica como "última",
+-   la guarda en los arreglos si hay captura activa y cuenta la tasa por segundo. */
++/* Corre dentro de la interrupción: arma la muestra, la publica como "última"
++   y cuenta la tasa por segundo. */
+ static void on_new_sample(void)
+ {
+     int16_t x = (int16_t)(((uint16_t)rx_buf[0] << 8) | rx_buf[1]);
+@@ -559,18 +508,6 @@
+     latest_tick = now;
+     count_total++;
+ 
+-    if (capture_on) {
+-        uint16_t i = capture_index;
+-        capture_x[i] = x;
+-        capture_y[i] = y;
+-        capture_z[i] = z;
+-        i++;
+-        capture_index = i;
+-        if (i >= MPU6050_CAPTURE_LEN) {
+-            capture_on = false;              /* arreglos llenos: la captura se detiene sola */
+-        }
+-    }
+-
+     rate_window_count++;
+     if ((now - rate_window_start) >= 1000U) {  /* cada segundo guarda cuántas muestras hubo */
+         rate_hz = rate_window_count;
+diff -ruN a/Core/common/mpu6050.h b/Core/common/mpu6050.h
+--- a/Core/common/mpu6050.h	2026-12-13 20:29:24.227942609 +0000
++++ b/Core/common/mpu6050.h	2026-12-13 20:29:24.234728244 +0000
+@@ -3,15 +3,13 @@
+  * Conexión:
+  *   GY-521 VCC -> 3V3     GY-521 GND -> GND
+  *   GY-521 SCL -> PB6 (D10)   GY-521 SDA -> PB7 (CN7 pin 21)
+- *   (antes PB8/PB9: se movió para dejar PB9 a I2C2 y PB8 al PWM del servo)
+  *   GY-521 AD0 -> GND  (dirección 0x68)
+  *   GY-521 INT -> PB0 (A3)   pulso de 50 µs cada vez que hay una muestra nueva (1 kHz)
+  *
+  * Cómo fluyen los datos (punto 6):
+  *
+  *   MPU INT (1 kHz) -> EXTI0 (PB0) -> lectura I2C por interrupción (6 bytes desde 0x3B)
+- *        -> "última muestra" (mpu6050_get_latest): la usan el comando accel y la OLED
+- *        -> si hay una captura activa: arreglos x[512], y[512], z[512] (mpu6050_capture_*)
++ *        -> "última muestra" (mpu6050_get_latest): la usan el comando accel, el OLED y luego la paleta
+  */
+ #ifndef MPU6050_H
+ #define MPU6050_H
+@@ -34,7 +32,6 @@
+ 
+ #define MPU6050_ACCEL_LSB_PER_G   16384 /* sensibilidad con ±2 g (AFS_SEL = 0) */
+ #define MPU6050_SAMPLE_RATE_HZ    1000U /* tasa configurada en mpu6050_init() */
+-#define MPU6050_CAPTURE_LEN       512U  /* muestras por eje en cada captura (punto 6B) */
+ 
+ /* Una muestra de aceleración en cuentas crudas.
+    int16_t porque el sensor entrega complemento a dos: puede ser negativa. */
+@@ -73,10 +70,4 @@
+ void    mpu6050_get_stats(mpu6050_stats_t *stats);
+ void    mpu6050_poll(void);                                /* vigilante: reinicia I2C1 y el MPU si el muestreo se cae */
+ 
+-/* ---- Captura de 512 muestras por eje (punto 6B) ---- */
+-bool     mpu6050_capture_start(void);                      /* empieza a llenar los arreglos; false si no hay muestreo */
+-bool     mpu6050_capture_busy(void);                       /* true mientras se están llenando */
+-uint16_t mpu6050_capture_count(void);                      /* cuántas posiciones están llenas (0..512) */
+-bool     mpu6050_capture_get(uint16_t index, mpu6050_accel_t *accel);   /* lee la posición 'index' */
+-
+ #endif /* MPU6050_H */
+diff -ruN a/Core/common/oled.c b/Core/common/oled.c
+--- a/Core/common/oled.c	2026-12-13 20:29:24.228019057 +0000
++++ b/Core/common/oled.c	2026-12-13 20:29:24.234781982 +0000
+@@ -9,7 +9,7 @@
+ #include "stm32f4xx_hal.h"
+ #include "oled.h"
+ #include "oled_font.h"
+-#include "ds1307.h"          /* funciones del bus I2C2 compartido */
++#include "i2c2.h"            /* funciones del bus I2C2 (i2c2.c) */
+ 
+ #define OLED_CTRL_CMD    0x00U   /* los bytes que siguen son comandos */
+ #define OLED_CTRL_DATA   0x40U   /* los bytes que siguen son píxeles */
+diff -ruN a/Core/common/oled.h b/Core/common/oled.h
+--- a/Core/common/oled.h	2026-12-13 20:29:24.228009653 +0000
++++ b/Core/common/oled.h	2026-12-13 20:29:24.234772201 +0000
+@@ -1,6 +1,6 @@
+ /* Core/common/oled.h — OLED 0.96" 128x64 (GME12864, controlador SSD1306) por I2C2 (punto 8)
+  *
+- * Conexión (bus compartido con el DS1307, ver ds1307.h):
++ * Conexión (bus I2C2, ver i2c2.h):
+  *   OLED VCC -> 3V3    OLED GND -> GND
+  *   OLED SCL -> PB10 (D6)    OLED SDA -> PB9 (D14)    dirección 0x3C
+  *
+@@ -9,7 +9,7 @@
+  *      Dibujar no toca el bus: solo cambia bits en RAM.
+  *   2. oled_flush_start() pide enviar esa copia al OLED. oled_poll() (llamada desde app_loop) la
+  *      envía por DMA en 8 pedazos, uno por "página" (franja de 8 filas): ~12 ms cada uno a 100 kHz,
+- *      ~100 ms la imagen completa. La CPU no espera: entre pedazos el bus queda libre para el DS1307.
++ *      ~100 ms la imagen completa. La CPU no espera: entre pedazos el bus queda libre.
+  *
+  * Memoria del SSD1306 (datasheet SSD1306, §8.7 "Graphic Display Data RAM"):
+  *   8 páginas x 128 columnas. Cada byte es una columna de 8 píxeles verticales, bit 0 = el de arriba.
+diff -ruN a/Core/common/pwm.c b/Core/common/pwm.c
+--- a/Core/common/pwm.c	2026-12-13 20:29:24.228031388 +0000
++++ b/Core/common/pwm.c	1970-01-01 00:00:00.000000000 +0000
+@@ -1,127 +0,0 @@
+-/* Core/common/pwm.c — Canal 3 de TIM4 en PB8 (D15): PWM de 50 Hz con resolución de 1 us para el servo
+- *
+- * Cálculo de la base de tiempo (lo que hay que saber explicar):
+- *
+- *   Reloj de TIM4: TIM4 está en APB1. APB1 = HCLK / 2 = 50 MHz, y como el preescaler de APB1
+- *   es distinto de 1, el hardware duplica el reloj de sus timers: f_TIM = 2 x 50 MHz = 100 MHz.
+- *
+- *   1. Preescaler (PSC): quiero que cada cuenta dure 1 us (f_cnt = 1 MHz)
+- *        f_cnt = f_TIM / (PSC + 1)  ->  PSC = 100 MHz / 1 MHz - 1 = 99
+- *
+- *   2. Periodo (ARR): el servo espera un pulso cada 20 ms (50 Hz)
+- *        T = (ARR + 1) / f_cnt      ->  ARR = 20 ms x 1 MHz - 1 = 20000 - 1 = 19999
+- *        Comprobación: 100 MHz / ((99 + 1) x (19999 + 1)) = 100e6 / 2e6 = 50 Hz
+- *
+- *   3. Ancho del pulso (CCR3): en modo PWM1 la salida está en alto mientras CNT < CCR3, así que
+- *        t_alto = CCR3 / f_cnt = CCR3 x 1 us   ->  CCR3 = ancho del pulso en microsegundos
+- *        Ejemplos: CCR3 = 500 -> 0.5 ms, CCR3 = 1500 -> 1.5 ms, CCR3 = 2500 -> 2.5 ms
+- *        Duty = CCR3 / (ARR + 1): 1500 / 20000 = 7.5 %
+- *
+- *   ARR = 19999 cabe en los 16 bits de TIM4 (máximo 65535).
+- */
+-#include "stm32f4xx_hal.h"
+-#include "pwm.h"
+-#include "system.h"
+-
+-#define PWM_TICK_HZ      1000000U   /* el contador corre a 1 MHz: 1 cuenta = 1 us */
+-#define PWM_PERIOD_US    20000U     /* 20000 cuentas de 1 us = 20 ms = 50 Hz */
+-
+-static TIM_HandleTypeDef htim_pwm;  /* static: solo este archivo puede modificar este manejador */
+-static bool pwm_started = false;    /* indica si pwm_init() ya fue ejecutada */
+-static uint32_t pwm_pulse_us = 0U;  /* ancho del pulso actual en us (0 = salida siempre en bajo) */
+-
+-static uint32_t pwm_timer_clock_hz(void); // prototipo de la función auxiliar para obtener el reloj de TIM4
+-
+-/* Configura el canal 3 de TIM4 como salida PWM de 50 Hz en PB8 con un pulso inicial de 'pulse_us'.
+-   Mismo orden que cualquier periférico: relojes, pin, base de tiempo, canal, arranque. */
+-void pwm_init(uint32_t pulse_us)
+-{
+-    GPIO_InitTypeDef gpio = {0};      // estructura para configurar el pin PB8
+-    TIM_OC_InitTypeDef channel = {0}; // estructura para configurar el canal de comparación (Output Compare / PWM)
+-
+-    if (pulse_us >= PWM_PERIOD_US) {  // el pulso nunca puede durar más que el periodo
+-        pulse_us = 0U;
+-    }
+-
+-    /* 1. Señales de reloj: GPIOB para el pin PB8, TIM4 para el temporizador */
+-    __HAL_RCC_GPIOB_CLK_ENABLE();
+-    __HAL_RCC_TIM4_CLK_ENABLE();
+-
+-    /* 2. Pin: PB8 entregado al canal 3 de TIM4 mediante la función alternativa AF2 */
+-    gpio.Pin       = GPIO_PIN_8;          // selecciona el pin 8
+-    gpio.Mode      = GPIO_MODE_AF_PP;     // función alternativa en modo push-pull
+-    gpio.Pull      = GPIO_NOPULL;         // sin resistencia pull-up ni pull-down
+-    gpio.Speed     = GPIO_SPEED_FREQ_LOW; // velocidad baja: 50 Hz no necesita flancos rápidos (menos ruido)
+-    gpio.Alternate = GPIO_AF2_TIM4;       // conecta PB8 con TIM4 en la tabla de funciones alternativas
+-    HAL_GPIO_Init(GPIOB, &gpio);          // aplica la configuración al puerto GPIOB
+-
+-    /* 3. Base de tiempo: cuenta a 1 MHz desde 0 hasta 19999, así cada periodo dura 20 ms */
+-    htim_pwm.Instance               = TIM4;                                  // asocia el manejador al periférico TIM4
+-    htim_pwm.Init.Prescaler         = (pwm_timer_clock_hz() / PWM_TICK_HZ) - 1U; // PSC = 100 MHz / 1 MHz - 1 = 99
+-    htim_pwm.Init.CounterMode       = TIM_COUNTERMODE_UP;                    // cuenta hacia arriba
+-    htim_pwm.Init.Period            = PWM_PERIOD_US - 1U;                    // ARR = 19999 (20000 cuentas)
+-    htim_pwm.Init.ClockDivision     = TIM_CLOCKDIVISION_DIV1;                // sin división adicional de reloj
+-    htim_pwm.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_ENABLE;         // ARR nuevo solo al final del periodo
+-    if (HAL_TIM_PWM_Init(&htim_pwm) != HAL_OK) { // inicializa TIM4 en modo PWM
+-        Error_Handler();
+-    }
+-
+-    /* 4. Canal 3: salida en alto mientras CNT < CCR3. HAL_TIM_PWM_ConfigChannel también activa la
+-          precarga de CCR3 (OC3PE): un valor nuevo se aplica al empezar el siguiente periodo, así
+-          nunca sale un pulso cortado a la mitad. */
+-    channel.OCMode     = TIM_OCMODE_PWM1;      // modo PWM1: activo mientras contador < Pulse
+-    channel.Pulse      = pulse_us;             // CCR3 = ancho del pulso en us
+-    channel.OCPolarity = TIM_OCPOLARITY_HIGH;  // estado activo = nivel alto (3.3 V)
+-    channel.OCFastMode = TIM_OCFAST_DISABLE;   // modo rápido deshabilitado (uso normal)
+-    if (HAL_TIM_PWM_ConfigChannel(&htim_pwm, &channel, TIM_CHANNEL_3) != HAL_OK) { // configura el canal 3
+-        Error_Handler();
+-    }
+-
+-    /* 5. Arranque: no requiere interrupción, el hardware del timer maneja el pin por sí solo */
+-    if (HAL_TIM_PWM_Start(&htim_pwm, TIM_CHANNEL_3) != HAL_OK) { // inicia la generación de la señal PWM
+-        Error_Handler();
+-    }
+-    pwm_pulse_us = pulse_us;
+-    pwm_started = true; // marca que el PWM ya está activo
+-}
+-
+-/* Cambia el ancho del pulso (en us). 0 deja la salida siempre en bajo (sin pulsos).
+-   Devuelve false si el valor no cabe en el periodo o si pwm_init() no se ha llamado. */
+-bool pwm_set_pulse_us(uint32_t pulse_us)
+-{
+-    if ((!pwm_started) || (pulse_us >= PWM_PERIOD_US)) { // valida que esté iniciado y que el pulso quepa en 20 ms
+-        return false;
+-    }
+-    pwm_pulse_us = pulse_us; // guarda el nuevo ancho
+-    __HAL_TIM_SET_COMPARE(&htim_pwm, TIM_CHANNEL_3, pulse_us); // CCR3 = pulso en us (1 cuenta = 1 us)
+-    return true;
+-}
+-
+-/* Devuelve el último ancho de pulso configurado, en us. */
+-uint32_t pwm_get_pulse_us(void)
+-{
+-    return pwm_pulse_us;
+-}
+-
+-/* Devuelve el periodo de la señal, en us (20000). */
+-uint32_t pwm_get_period_us(void)
+-{
+-    return PWM_PERIOD_US;
+-}
+-
+-/* true si la salida PWM ya se inició con pwm_init(). */
+-bool pwm_is_started(void)
+-{
+-    return pwm_started;
+-}
+-
+-/* TIM4 está en APB1: su reloj es PCLK1, o 2 x PCLK1 cuando el preescaler de APB1 es distinto de 1. */
+-static uint32_t pwm_timer_clock_hz(void)
+-{
+-    uint32_t pclk1 = HAL_RCC_GetPCLK1Freq(); // consulta la frecuencia de APB1 (50 MHz)
+-
+-    if ((RCC->CFGR & RCC_CFGR_PPRE1) == RCC_CFGR_PPRE1_DIV1) { // si el divisor de APB1 es 1
+-        return pclk1;
+-    }
+-    return 2U * pclk1; // si hay división en APB1, los timers reciben el doble de PCLK1: 100 MHz
+-}
+diff -ruN a/Core/common/pwm.h b/Core/common/pwm.h
+--- a/Core/common/pwm.h	2026-12-13 20:29:24.228046557 +0000
++++ b/Core/common/pwm.h	1970-01-01 00:00:00.000000000 +0000
+@@ -1,14 +0,0 @@
+-/* Core/common/pwm.h — Salida PWM: canal 3 de TIM4 en el pin PB8 (D15), 50 Hz, resolución de 1 us */
+-#ifndef PWM_H
+-#define PWM_H
+-
+-#include <stdbool.h>
+-#include <stdint.h>
+-
+-void     pwm_init(uint32_t pulse_us);           /* Configura TIM4_CH3 a 50 Hz y arranca con ese pulso (en us) */
+-bool     pwm_set_pulse_us(uint32_t pulse_us);   /* Cambia CCR3 (pulso en us, 0 = sin pulso); false si no cabe en 20 ms */
+-uint32_t pwm_get_pulse_us(void);                /* Último ancho de pulso configurado, en us */
+-uint32_t pwm_get_period_us(void);               /* Periodo de la señal: 20000 us */
+-bool     pwm_is_started(void);                  /* true si pwm_init() ya se llamó */
+-
+-#endif
+diff -ruN a/Core/common/servo.c b/Core/common/servo.c
+--- a/Core/common/servo.c	2026-12-13 20:29:24.228056101 +0000
++++ b/Core/common/servo.c	1970-01-01 00:00:00.000000000 +0000
+@@ -1,171 +0,0 @@
+-/* Core/common/servo.c — Servomotor MG996R (punto 7): convierte ángulos en anchos de pulso
+- *
+- * El servo no mira la frecuencia ni el duty: mira cuánto dura el pulso en alto, que se repite
+- * cada 20 ms. Esa duración le dice a qué ángulo ir. El datasheet da un rango nominal (1 a 2 ms),
+- * pero cada servo es distinto: los extremos de MI MG996R los medí con el comando servo_us
+- * (en 0.5 ms funciona bien; por encima de ~2.05 ms vibra contra su tope mecánico):
+- *
+- *        0.500 ms  ->   0 grados   (SERVO_MIN_US)
+- *        1.275 ms  ->  90 grados   (centro)
+- *        2.050 ms  -> 180 grados   (SERVO_MAX_US)
+- *
+- * Es una recta (regla de tres): pulso_us = MIN + angulo x (MAX - MIN) / 180
+- *                                        = 500 + angulo x 1550 / 180 = 500 + angulo x 8.61 us
+- *   Ejemplo: 45 grados -> 500 + 45 x 1550 / 180 = 500 + 387 = 887 us
+- *
+- * Como el contador de TIM4 cuenta en pasos de 1 us (ver pwm.c), CCR3 = pulso_us directamente.
+- * Resolución: 1 us / 8.61 us por grado = 0.12 grados por cuenta.
+- * Banda muerta del MG996R = 5 us (datasheet): un grado (8.61 us) es mayor, así que cada grado
+- * que se pide sí mueve el servo.
+- *
+- * Barrido: servo_poll() se llama desde app_loop() y nunca espera. Cada 20 ms (un periodo del PWM,
+- * no tiene sentido cambiar CCR3 más rápido) mueve la posición según el tiempo que pasó de verdad:
+- *   avance (milésimas de grado) = velocidad (grados/s) x tiempo (ms)
+- * La posición se guarda en milésimas de grado para que velocidades bajas (1 grado/s = 0.02 grados
+- * cada 20 ms) no se pierdan al redondear.
+- */
+-#include "stm32f4xx_hal.h"
+-#include "servo.h"
+-#include "pwm.h"
+-
+-#define SERVO_MAX_MDEG      (SERVO_MAX_DEG * 1000U)     /* 180000 milésimas de grado */
+-#define SERVO_POLL_MS       20U                         /* un periodo del PWM */
+-
+-static uint32_t position_mdeg = SERVO_START_DEG * 1000U; /* posición actual en milésimas de grado */
+-static bool     servo_on      = false;                   /* true: CCR3 tiene un pulso válido */
+-static uint32_t sweep_speed   = 0U;                      /* grados por segundo; 0 = sin barrido */
+-static bool     sweep_up      = true;                    /* sentido del barrido: true = hacia 180 */
+-static uint32_t sweep_last_ms = 0U;                      /* HAL_GetTick() del último paso del barrido */
+-
+-static uint32_t mdeg_to_us(uint32_t mdeg);
+-static void     apply_position(void);
+-
+-/* Arranca TIM4_CH3 a 50 Hz con el pulso del centro (1275 us = 90 grados). */
+-void servo_init(void)
+-{
+-    position_mdeg = SERVO_START_DEG * 1000U;
+-    pwm_init(mdeg_to_us(position_mdeg));
+-    servo_on = true;
+-    sweep_speed = 0U;
+-}
+-
+-/* Mueve el servo a 'deg' grados (0..180). Cualquier orden manual detiene el barrido. */
+-bool servo_set_angle(uint32_t deg)
+-{
+-    if (deg > SERVO_MAX_DEG) {
+-        return false;
+-    }
+-    sweep_speed = 0U;
+-    position_mdeg = deg * 1000U;
+-    apply_position();
+-    return true;
+-}
+-
+-/* Escribe el pulso directamente (SERVO_MIN_US..SERVO_MAX_US). Sirve para calibrar: si en un extremo el servo
+-   zumba contra su tope mecánico, se busca el valor donde deja de zumbar y se ajustan SERVO_MIN_US/MAX_US.
+-   El ángulo se recalcula a partir del pulso: angulo = (us - MIN) x 180 / (MAX - MIN). */
+-bool servo_set_pulse_us(uint32_t us)
+-{
+-    if ((us < SERVO_MIN_US) || (us > SERVO_MAX_US)) {
+-        return false;
+-    }
+-    sweep_speed = 0U;
+-    position_mdeg = ((us - SERVO_MIN_US) * SERVO_MAX_MDEG) / (SERVO_MAX_US - SERVO_MIN_US);
+-    servo_on = pwm_set_pulse_us(us);
+-    return servo_on;
+-}
+-
+-/* Empieza (1..360 grados/s) o detiene (0) el barrido entre 0 y 180 grados. Arranca desde la
+-   posición actual; si el servo estaba apagado, lo vuelve a encender ahí mismo. */
+-bool servo_sweep(uint32_t deg_per_s)
+-{
+-    if (deg_per_s > SERVO_MAX_SPEED) {
+-        return false;
+-    }
+-    sweep_speed = deg_per_s;
+-    if (deg_per_s > 0U) {
+-        sweep_last_ms = HAL_GetTick();
+-        apply_position();
+-    }
+-    return true;
+-}
+-
+-/* CCR3 = 0: la salida queda siempre en bajo. Sin pulsos el MG996R deja de corregir su posición
+-   y se puede girar con la mano. Cualquier comando de ángulo lo vuelve a encender. */
+-void servo_off(void)
+-{
+-    sweep_speed = 0U;
+-    (void)pwm_set_pulse_us(0U);
+-    servo_on = false;
+-}
+-
+-/* Avanza el barrido. No espera nunca: si no han pasado 20 ms, retorna enseguida. */
+-void servo_poll(void)
+-{
+-    uint32_t now;
+-    uint32_t elapsed;
+-    uint32_t step;
+-
+-    if (sweep_speed == 0U) {
+-        return;
+-    }
+-    now = HAL_GetTick();
+-    elapsed = now - sweep_last_ms;          /* resta sin signo: funciona aunque HAL_GetTick() dé la vuelta */
+-    if (elapsed < SERVO_POLL_MS) {
+-        return;
+-    }
+-    sweep_last_ms = now;
+-    step = sweep_speed * elapsed;           /* grados/s x ms = milésimas de grado */
+-
+-    if (sweep_up) {
+-        if ((SERVO_MAX_MDEG - position_mdeg) <= step) {   /* llegó a 180: rebota */
+-            position_mdeg = SERVO_MAX_MDEG;
+-            sweep_up = false;
+-        } else {
+-            position_mdeg += step;
+-        }
+-    } else {
+-        if (position_mdeg <= step) {                      /* llegó a 0: rebota */
+-            position_mdeg = 0U;
+-            sweep_up = true;
+-        } else {
+-            position_mdeg -= step;
+-        }
+-    }
+-    apply_position();
+-}
+-
+-uint32_t servo_get_angle(void)
+-{
+-    return (position_mdeg + 500U) / 1000U;  /* +500 para redondear al grado más cercano */
+-}
+-
+-uint32_t servo_get_pulse_us(void)
+-{
+-    return servo_on ? pwm_get_pulse_us() : 0U;
+-}
+-
+-uint32_t servo_get_sweep_speed(void)
+-{
+-    return sweep_speed;
+-}
+-
+-bool servo_is_on(void)
+-{
+-    return servo_on;
+-}
+-
+-/* ---- Auxiliares ---------------------------------------------------------------- */
+-
+-/* milésimas de grado -> us: MIN + mdeg x (MAX - MIN) / 180000. El producto máximo es 180000 x 1550 =
+-   279 000 000, cabe en uint32_t (máximo ~4 290 000 000). */
+-static uint32_t mdeg_to_us(uint32_t mdeg)
+-{
+-    return SERVO_MIN_US + (mdeg * (SERVO_MAX_US - SERVO_MIN_US)) / SERVO_MAX_MDEG;
+-}
+-
+-/* Escribe en CCR3 el pulso de la posición actual. */
+-static void apply_position(void)
+-{
+-    servo_on = pwm_set_pulse_us(mdeg_to_us(position_mdeg));
+-}
+diff -ruN a/Core/common/servo.h b/Core/common/servo.h
+--- a/Core/common/servo.h	2026-12-13 20:29:24.228067604 +0000
++++ b/Core/common/servo.h	1970-01-01 00:00:00.000000000 +0000
+@@ -1,26 +0,0 @@
+-/* Core/common/servo.h — Servomotor MG996R en PB8 (TIM4_CH3, 50 Hz): ángulo, pulso y barrido (punto 7) */
+-#ifndef SERVO_H
+-#define SERVO_H
+-
+-#include <stdbool.h>
+-#include <stdint.h>
+-
+-#define SERVO_MIN_US        500U    /* pulso para   0 grados (0.5 ms), medido con servo_us en mi MG996R */
+-#define SERVO_MAX_US        2050U   /* pulso para 180 grados (2.05 ms), medido: más arriba vibra contra el tope */
+-#define SERVO_MAX_DEG       180U    /* recorrido total */
+-#define SERVO_START_DEG     90U     /* posición al encender: centro (500 + 1550 / 2 = 1275 us) */
+-#define SERVO_MAX_SPEED     360U    /* velocidad máxima del barrido, en grados por segundo */
+-
+-void     servo_init(void);                       /* Arranca el PWM de 50 Hz con el servo en 90 grados */
+-bool     servo_set_angle(uint32_t deg);          /* 0..180 grados; detiene el barrido. false si está fuera de rango */
+-bool     servo_set_pulse_us(uint32_t us);        /* SERVO_MIN_US..SERVO_MAX_US (500..2050 us) directo a CCR3; detiene el barrido */
+-bool     servo_sweep(uint32_t deg_per_s);        /* barrido 0 <-> 180 a esa velocidad (1..360); 0 lo detiene */
+-void     servo_off(void);                        /* sin pulsos: el servo queda suelto (no hace fuerza) */
+-void     servo_poll(void);                       /* se llama en cada vuelta de app_loop(): avanza el barrido */
+-
+-uint32_t servo_get_angle(void);                  /* ángulo actual en grados (redondeado) */
+-uint32_t servo_get_pulse_us(void);               /* pulso actual en us (0 si está apagado) */
+-uint32_t servo_get_sweep_speed(void);            /* grados por segundo del barrido (0 = sin barrido) */
+-bool     servo_is_on(void);                      /* true si se están enviando pulsos */
+-
+-#endif

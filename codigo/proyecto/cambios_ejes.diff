@@ -1,0 +1,33 @@
+--- /tmp/display_before.c	2026-12-13 21:23:11.489571367 +0000
++++ display.c	2026-12-13 21:23:11.865589377 +0000
+@@ -33,11 +33,13 @@
+ #define BALL_R      5                          /* radio de la bolita en píxeles */
+ #define BALL_TRAVEL (BOX_SIZE / 2 - BALL_R - 2)/* recorrido máximo desde el centro: 25 px = 1 g */
+ 
+-/* Sentido del movimiento. La bolita "rueda hacia abajo": si inclino el lado +X hacia el suelo,
+-   el sensor lee X negativo y la bolita debe ir a la derecha. Si en la placa armada se mueve al
+-   revés, basta cambiar el signo aquí (1 o -1). */
+-#define BALL_SIGN_X  (-1)
+-#define BALL_SIGN_Y  (1)
++/* Orientación del sensor respecto a la pantalla. En mi protoboard el GY-521 quedó girado 90°:
++ *   eje Y del sensor -> movimiento horizontal en la pantalla (izquierda/derecha); es el que moverá la paleta
++ *   eje X del sensor -> movimiento vertical en la pantalla (arriba/abajo)
++ * Sentido: la bolita "rueda hacia abajo", hacia el lado que inclino hacia el suelo. Si en la placa
++ * se mueve al revés en alguna dirección, basta cambiar ese signo (1 o -1). */
++#define SCREEN_SIGN_H  (-1)   /* horizontal, calculado con el eje Y del sensor */
++#define SCREEN_SIGN_V  (1)    /* vertical, calculado con el eje X del sensor */
+ 
+ static bool     started = false;            /* true si display_init() encontró el OLED alguna vez */
+ static uint32_t last_frame_tick = 0U;
+@@ -142,9 +144,9 @@
+        posición conocida: un corte de unos milisegundos no hace parpadear la pantalla. */
+ 
+     /* Posición de la bolita: 1000 mg (1 g) = BALL_TRAVEL píxeles desde el centro, sin salirse del cuadrado */
+-    int16_t bx = clamp16(BOX_CX + (BALL_SIGN_X * filt_x * BALL_TRAVEL) / 1000,
++    int16_t bx = clamp16(BOX_CX + (SCREEN_SIGN_H * filt_y * BALL_TRAVEL) / 1000,   /* horizontal <- eje Y */
+                          BOX_X + BALL_R + 2, BOX_X + BOX_SIZE - BALL_R - 3);
+-    int16_t by = clamp16(BOX_CY + (BALL_SIGN_Y * filt_y * BALL_TRAVEL) / 1000,
++    int16_t by = clamp16(BOX_CY + (SCREEN_SIGN_V * filt_x * BALL_TRAVEL) / 1000,   /* vertical <- eje X */
+                          BOX_Y + BALL_R + 2, BOX_Y + BOX_SIZE - BALL_R - 3);
+ 
+     if (filt_z >= 0) {
