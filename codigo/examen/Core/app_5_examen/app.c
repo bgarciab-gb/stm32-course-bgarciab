@@ -68,11 +68,11 @@ void app_init(void)
     mco_init();                         /* MCO1 en PA8 activo desde el arranque: PLL / 5 = 20 MHz */
     uart2_send_text("\r\nExamen: UART commands, MPU-6050 at 1 kHz, RTC, OLED and servo.\r\n"); // encola el mensaje inicial en tx_fill[]
     servo_init();                       /* TIM4_CH3 en PB8: 50 Hz, pulso de 1275 us = 90 grados (centro medido) */
-    uart2_send_text("servo: 90 deg (1275 us, 50 Hz) on PB8, type servo <0..180>\r\n");
+    uart2_send_text("servo: 90 deg (1275 us, 50 Hz), type servo <0..180>\r\n");
 #if APP_USE_MPU6050
     i2c1_Init();                        /* I2C1 en PB6 (SCL) y PB7 (SDA) a 400 kHz */
     if (mpu6050_init()) {               /* reset, despertar, ±2 g, 1 kHz e INT; si el sensor no está, la tarjeta sigue funcionando */
-        uart2_send_text("mpu6050: ok, sampling at 1 kHz on INT (PB0/A3), type mpu_rate or capture\r\n");
+        uart2_send_text("mpu6050: ok, sampling at 1 kHz, type mpu_rate or capture\r\n");
     } else {
         uart2_send_text("mpu6050: no answer at 0x68 (check wiring, then type mpu_init)\r\n");
     }
